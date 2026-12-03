@@ -15,6 +15,7 @@ import { expandWeeklyScheduleToMonthEntries } from '../shared/schedule-expansion
 import { deleteSchedule, getSchedules, saveSchedule } from '../shared/storage';
 import { getSAPBusyStateForTab } from '../shared/busy-state';
 import {
+  clearScheduleApplyHighlights,
   autofillScheduleEntries,
   buildApplyStatusMessage,
   navigateToProject,
@@ -323,8 +324,10 @@ export async function applySelectedSchedule(
     let submissionAttempted = false;
     let submissionConfirmed = false;
     let scheduleError: string | undefined;
+    let highlightError: string | undefined;
 
     try {
+      highlightError = await clearScheduleApplyHighlights(activeTab.id);
       await navigateToProject(
         activeTab.id,
         month,
@@ -342,6 +345,7 @@ export async function applySelectedSchedule(
       failedDates = summary.failedDates;
       submissionAttempted = summary.submissionAttempted;
       submissionConfirmed = summary.submissionConfirmed;
+      highlightError = summary.highlightError;
       if (summary.error) {
         scheduleError = summary.error;
         setScheduleApplyState(ctx.dom, schedule.id, 'error', summary.error);
@@ -391,15 +395,25 @@ export async function applySelectedSchedule(
       });
     }
 
+    if (highlightError) {
+      statusMessage.push({
+        label: 'Markering op pagina:',
+        items: [highlightError],
+      });
+    }
+
+    const applyStatusLevel = getApplyStatusLevel(
+      scheduleError ? 1 : 0,
+      failedDates.length > 0 ? 1 : 0,
+      Number(submissionAttempted),
+      Number(submissionConfirmed),
+    );
     ctx.setStatus(
       statusMessage,
       true,
-      getApplyStatusLevel(
-        scheduleError ? 1 : 0,
-        failedDates.length > 0 ? 1 : 0,
-        Number(submissionAttempted),
-        Number(submissionConfirmed),
-      ),
+      highlightError && applyStatusLevel === 'success'
+        ? 'warning'
+        : applyStatusLevel,
     );
   } catch (error) {
     ctx.setStatus((error as Error).message, true, 'error');

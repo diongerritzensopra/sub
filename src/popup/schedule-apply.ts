@@ -10,7 +10,11 @@
 import type { StatusSection, WeeklySchedule } from '../shared/types';
 import { getSAPBusyStateForTab } from '../shared/busy-state';
 import { expandWeeklyScheduleToMonthEntries } from '../shared/schedule-expansion';
-import { autofillEntriesViaUi5 } from './ui5-scripting';
+import type { Ui5AutofillResult } from './ui5-main-world';
+import {
+  autofillEntriesViaUi5,
+  highlightTimesheetResultsViaUi5,
+} from './ui5-scripting';
 
 const ROUTE_PROJECT_SEGMENT_PATTERN =
   /([?&])\/(1[0-2]|0?[1-9])\/(20\d{2})(?:\/project\/[^&#?]*)?/i;
@@ -24,6 +28,7 @@ export type ScheduleAutofillSummary = {
   submissionAttempted: boolean;
   submissionConfirmed: boolean;
   error?: string;
+  highlightError?: string;
 };
 
 function sleep(ms: number): Promise<void> {
@@ -199,6 +204,33 @@ export function buildApplyStatusMessage(
   return sections;
 }
 
+async function updateTimesheetApplyHighlights(
+  tabId: number,
+  appliedDates: string[],
+  failedDates: string[],
+): Promise<string | undefined> {
+  try {
+    const result = await highlightTimesheetResultsViaUi5(tabId, {
+      appliedDates,
+      failedDates,
+    });
+    return result.success
+      ? undefined
+      : (result.error ??
+          'Markeringen op de timesheet konden niet worden toegepast.');
+  } catch (error) {
+    return error instanceof Error
+      ? error.message
+      : 'Markeringen op de timesheet konden niet worden toegepast.';
+  }
+}
+
+export async function clearScheduleApplyHighlights(
+  tabId: number,
+): Promise<string | undefined> {
+  return updateTimesheetApplyHighlights(tabId, [], []);
+}
+
 export async function autofillScheduleEntries(
   tabId: number,
   schedule: WeeklySchedule,
@@ -208,6 +240,7 @@ export async function autofillScheduleEntries(
   const entries = expandWeeklyScheduleToMonthEntries(schedule, month, year);
   const totalDaysCount = entries.length;
   if (totalDaysCount === 0) {
+    const highlightError = await clearScheduleApplyHighlights(tabId);
     return {
       totalDaysCount,
       appliedDates: [],
@@ -215,22 +248,46 @@ export async function autofillScheduleEntries(
       submissionAttempted: false,
       submissionConfirmed: false,
       error: `Geen toepasbare dagen gevonden voor schema ${schedule.label} in periode ${month}/${year}.`,
+      ...(highlightError ? { highlightError } : {}),
     };
   }
 
-  const result = await autofillEntriesViaUi5(
+  let result: Ui5AutofillResult;
+  try {
+    result = await autofillEntriesViaUi5(
+      tabId,
+      entries.map((entry) => ({ date: entry.date, hours: entry.hours })),
+    );
+  } catch (error) {
+    result = {
+      appliedDates: [],
+      failedDates: entries.map((entry) => entry.date),
+      submissionAttempted: false,
+      submissionConfirmed: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : 'UI5 autofill kon niet worden uitgevoerd.',
+    };
+  }
+
+  const appliedDates = result.error ? [] : result.appliedDates;
+  const failedDates = result.error
+    ? entries.map((entry) => entry.date)
+    : result.failedDates;
+  const highlightError = await updateTimesheetApplyHighlights(
     tabId,
-    entries.map((entry) => ({ date: entry.date, hours: entry.hours })),
+    appliedDates,
+    failedDates,
   );
 
   return {
     totalDaysCount,
-    appliedDates: result.error ? [] : result.appliedDates,
-    failedDates: result.error
-      ? entries.map((entry) => entry.date)
-      : result.failedDates,
+    appliedDates,
+    failedDates,
     submissionAttempted: result.submissionAttempted,
     submissionConfirmed: result.submissionConfirmed,
     error: result.error,
+    ...(highlightError ? { highlightError } : {}),
   };
 }

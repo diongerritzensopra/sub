@@ -3,6 +3,7 @@ import type { WeeklySchedule } from '../shared/types';
 import {
   autofillScheduleEntries,
   buildApplyStatusMessage,
+  clearScheduleApplyHighlights,
   formatStatusDate,
   buildTimesheetUrlForProject,
   navigateToProject,
@@ -12,6 +13,7 @@ const {
   mockGetSAPBusyStateForTab,
   mockExpandWeeklyScheduleToMonthEntries,
   mockAutofillEntriesViaUi5,
+  mockHighlightTimesheetResultsViaUi5,
 } = vi.hoisted(() => ({
   mockGetSAPBusyStateForTab: vi.fn<(tabId: number) => Promise<boolean>>(),
   mockExpandWeeklyScheduleToMonthEntries: vi.fn(),
@@ -22,6 +24,17 @@ const {
         entries: Array<{ date: string; hours: number }>,
       ) => Promise<any>
     >(),
+  mockHighlightTimesheetResultsViaUi5: vi.fn<
+    (
+      tabId: number,
+      args: { appliedDates: string[]; failedDates: string[] },
+    ) => Promise<{
+      success: boolean;
+      highlightedDates: string[];
+      unmatchedDates: string[];
+      error?: string;
+    }>
+  >(),
 }));
 
 vi.mock('../shared/busy-state', () => ({
@@ -34,6 +47,7 @@ vi.mock('../shared/schedule-expansion', () => ({
 
 vi.mock('./ui5-scripting', () => ({
   autofillEntriesViaUi5: mockAutofillEntriesViaUi5,
+  highlightTimesheetResultsViaUi5: mockHighlightTimesheetResultsViaUi5,
 }));
 
 const mockChromeTabsGet = vi.fn<(tabId: number) => Promise<chrome.tabs.Tab>>();
@@ -89,6 +103,11 @@ beforeEach(() => {
     url: BASE_URL,
   } as chrome.tabs.Tab);
   mockGetSAPBusyStateForTab.mockResolvedValue(false);
+  mockHighlightTimesheetResultsViaUi5.mockResolvedValue({
+    success: true,
+    highlightedDates: [],
+    unmatchedDates: [],
+  });
 });
 
 describe('buildTimesheetUrlForProject', () => {
@@ -372,6 +391,25 @@ describe('navigateToProject', () => {
   });
 });
 
+describe('clearScheduleApplyHighlights', () => {
+  it('clears prior marks through an empty result and returns failures', async () => {
+    mockHighlightTimesheetResultsViaUi5.mockResolvedValue({
+      success: false,
+      highlightedDates: [],
+      unmatchedDates: [],
+      error: 'Markering niet beschikbaar',
+    });
+
+    await expect(clearScheduleApplyHighlights(99)).resolves.toBe(
+      'Markering niet beschikbaar',
+    );
+    expect(mockHighlightTimesheetResultsViaUi5).toHaveBeenCalledWith(99, {
+      appliedDates: [],
+      failedDates: [],
+    });
+  });
+});
+
 describe('autofillScheduleEntries', () => {
   it('returns explanatory error when expanded period has no days', async () => {
     mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([]);
@@ -388,6 +426,10 @@ describe('autofillScheduleEntries', () => {
         'Geen toepasbare dagen gevonden voor schema Kantooruren in periode 5/2026.',
     });
     expect(mockAutofillEntriesViaUi5).not.toHaveBeenCalled();
+    expect(mockHighlightTimesheetResultsViaUi5).toHaveBeenCalledWith(99, {
+      appliedDates: [],
+      failedDates: [],
+    });
   });
 
   it('returns failed entries when UI5 autofill returns an error', async () => {
@@ -413,6 +455,10 @@ describe('autofillScheduleEntries', () => {
       submissionAttempted: false,
       submissionConfirmed: false,
       error: 'autofill failed',
+    });
+    expect(mockHighlightTimesheetResultsViaUi5).toHaveBeenCalledWith(99, {
+      appliedDates: [],
+      failedDates: ['2026-05-01', '2026-05-02'],
     });
   });
 
@@ -454,6 +500,10 @@ describe('autofillScheduleEntries', () => {
       { date: '2026-05-01', hours: 8 },
       { date: '2026-05-02', hours: 0 },
     ]);
+    expect(mockHighlightTimesheetResultsViaUi5).toHaveBeenCalledWith(99, {
+      appliedDates: ['2026-05-01'],
+      failedDates: ['2026-05-02'],
+    });
     expect(result).toEqual({
       totalDaysCount: 2,
       appliedDates: ['2026-05-01'],
@@ -487,5 +537,75 @@ describe('autofillScheduleEntries', () => {
       submissionConfirmed: false,
       error: 'submit failed',
     });
+    expect(mockHighlightTimesheetResultsViaUi5).toHaveBeenCalledWith(99, {
+      appliedDates: [],
+      failedDates: ['2026-05-01', '2026-05-02'],
+    });
   });
+
+  it('reports a page-highlighting failure separately from the apply result', async () => {
+    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([
+      { date: '2026-05-01', hours: 8 },
+    ]);
+    mockAutofillEntriesViaUi5.mockResolvedValue({
+      appliedDates: ['2026-05-01'],
+      failedDates: [],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+    });
+    mockHighlightTimesheetResultsViaUi5.mockResolvedValue({
+      success: false,
+      highlightedDates: [],
+      unmatchedDates: ['2026-05-01'],
+      error: 'Timesheetveld niet gevonden.',
+    });
+
+    const result = await autofillScheduleEntries(99, BASE_SCHEDULE, 5, 2026);
+
+    expect(result).toMatchObject({
+      appliedDates: ['2026-05-01'],
+      failedDates: [],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+      highlightError: 'Timesheetveld niet gevonden.',
+    });
+  });
+
+  it.each([
+    [new Error('Tab unavailable'), 'Tab unavailable'],
+    [new Error(''), ''],
+    ['failure', 'UI5 autofill kon niet worden uitgevoerd.'],
+  ])(
+    'maps rejected autofill injection to failed dates and highlights them',
+    async (rejection, expectedError) => {
+      const entries = [
+        { date: '2026-05-01', hours: 8 },
+        { date: '2026-05-02', hours: 0 },
+      ];
+      mockExpandWeeklyScheduleToMonthEntries.mockReturnValue(entries);
+      mockAutofillEntriesViaUi5.mockRejectedValue(rejection);
+      mockHighlightTimesheetResultsViaUi5.mockResolvedValue({
+        success: false,
+        highlightedDates: [],
+        unmatchedDates: [],
+        error: 'Markering niet beschikbaar',
+      });
+
+      const result = await autofillScheduleEntries(99, BASE_SCHEDULE, 5, 2026);
+
+      expect(result).toEqual({
+        totalDaysCount: 2,
+        appliedDates: [],
+        failedDates: ['2026-05-01', '2026-05-02'],
+        submissionAttempted: false,
+        submissionConfirmed: false,
+        error: expectedError,
+        highlightError: 'Markering niet beschikbaar',
+      });
+      expect(mockHighlightTimesheetResultsViaUi5).toHaveBeenCalledWith(99, {
+        appliedDates: [],
+        failedDates: ['2026-05-01', '2026-05-02'],
+      });
+    },
+  );
 });

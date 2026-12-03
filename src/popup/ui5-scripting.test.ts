@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimesheetSnapshot } from '../shared/types';
 import {
   autofillEntriesViaUi5,
+  highlightTimesheetResultsViaUi5,
   readTimesheetSnapshotViaUi5,
 } from './ui5-scripting';
 
@@ -140,5 +141,72 @@ describe('readTimesheetSnapshotViaUi5', () => {
     await expect(readTimesheetSnapshotViaUi5(99)).rejects.toThrow(
       'UI5 snapshot leverde geen resultaat op.',
     );
+  });
+});
+
+describe('highlightTimesheetResultsViaUi5', () => {
+  it('passes applied and failed dates to the MAIN-world highlighter', async () => {
+    mockExecuteScript.mockResolvedValueOnce([
+      {
+        documentId: 'doc',
+        frameId: 0,
+        result: {
+          success: true,
+          highlightedDates: ['2026-05-11', '2026-05-10'],
+          unmatchedDates: [],
+        },
+      },
+    ]);
+
+    const args = {
+      appliedDates: ['2026-05-11'],
+      failedDates: ['2026-05-10'],
+    };
+    const result = await highlightTimesheetResultsViaUi5(99, args);
+
+    expect(mockExecuteScript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: { tabId: 99 },
+        world: 'MAIN',
+        args: [args],
+      }),
+    );
+    expect(result).toEqual({
+      success: true,
+      highlightedDates: ['2026-05-11', '2026-05-10'],
+      unmatchedDates: [],
+    });
+  });
+
+  it('reports all dates unmatched when the injected result is missing', async () => {
+    mockExecuteScript.mockResolvedValueOnce([]);
+
+    const result = await highlightTimesheetResultsViaUi5(99, {
+      appliedDates: ['2026-05-11'],
+      failedDates: ['2026-05-10', '2026-05-11'],
+    });
+
+    expect(result).toEqual({
+      success: false,
+      highlightedDates: [],
+      unmatchedDates: ['2026-05-11', '2026-05-10'],
+      error: 'UI5 markering leverde geen resultaat op.',
+    });
+  });
+
+  it('returns an explicit failure when script injection rejects', async () => {
+    mockExecuteScript.mockRejectedValueOnce(new Error('Tab unavailable'));
+
+    const result = await highlightTimesheetResultsViaUi5(99, {
+      appliedDates: ['2026-05-11'],
+      failedDates: ['2026-05-10'],
+    });
+
+    expect(result).toEqual({
+      success: false,
+      highlightedDates: [],
+      unmatchedDates: ['2026-05-11', '2026-05-10'],
+      error: 'Tab unavailable',
+    });
   });
 });

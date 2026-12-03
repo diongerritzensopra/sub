@@ -204,6 +204,10 @@ describe('popup integration tests', () => {
       );
 
       let autofillCalls = 0;
+      const highlightRequests: Array<{
+        appliedDates: string[];
+        failedDates: string[];
+      }> = [];
       mockChromeScriptingExecuteScript.mockImplementation(async (injection) => {
         const funcName = injection.func?.name;
         if (funcName === 'ui5MainWorldAutofill') {
@@ -217,6 +221,30 @@ describe('popup integration tests', () => {
                 failedDates: [],
                 submissionAttempted: true,
                 submissionConfirmed: true,
+              },
+            },
+          ];
+        }
+
+        if (funcName === 'ui5MainWorldHighlightResults') {
+          const highlightRequest = (
+            'args' in injection ? injection.args?.[0] : undefined
+          ) as {
+            appliedDates: string[];
+            failedDates: string[];
+          };
+          highlightRequests.push(highlightRequest);
+          return [
+            {
+              documentId: 'mock-id',
+              frameId: 0,
+              result: {
+                success: true,
+                highlightedDates: [
+                  ...highlightRequest.appliedDates,
+                  ...highlightRequest.failedDates,
+                ],
+                unmatchedDates: [],
               },
             },
           ];
@@ -237,6 +265,10 @@ describe('popup integration tests', () => {
       const statusMessage =
         document.getElementById('status-message')?.textContent ?? '';
       expect(autofillCalls).toBe(1);
+      expect(highlightRequests).toEqual([
+        { appliedDates: [], failedDates: [] },
+        { appliedDates: ['2026-08-01'], failedDates: [] },
+      ]);
       const sections = document.querySelectorAll(
         '#status-message .status-message-section',
       );
@@ -310,7 +342,7 @@ describe('popup integration tests', () => {
 
       expect(mockChromeTabsUpdate).not.toHaveBeenCalled();
       expect(mockChromeTabsGet).toHaveBeenCalledTimes(1);
-      expect(mockChromeScriptingExecuteScript).toHaveBeenCalledTimes(1);
+      expect(mockChromeScriptingExecuteScript).toHaveBeenCalledTimes(3);
       const sections = document.querySelectorAll(
         '#status-message .status-message-section',
       );

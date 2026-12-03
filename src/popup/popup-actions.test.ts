@@ -33,6 +33,7 @@ import {
   setCachedTimesheetSnapshot,
 } from './popup-gateway';
 import {
+  clearScheduleApplyHighlights,
   autofillScheduleEntries,
   buildApplyStatusMessage,
   navigateToProject,
@@ -75,6 +76,7 @@ vi.mock('./popup-gateway', () => ({
 }));
 
 vi.mock('./schedule-apply', () => ({
+  clearScheduleApplyHighlights: vi.fn(),
   autofillScheduleEntries: vi.fn(),
   buildApplyStatusMessage: vi.fn(),
   navigateToProject: vi.fn(),
@@ -208,6 +210,7 @@ beforeEach(() => {
   vi.mocked(buildApplyStatusMessage).mockImplementation(() => [
     { text: 'Toegepast' },
   ]);
+  vi.mocked(clearScheduleApplyHighlights).mockResolvedValue(undefined);
   vi.mocked(autofillScheduleEntries).mockResolvedValue({
     totalDaysCount: 3,
     appliedDates: ['2026-08-03', '2026-08-04', '2026-08-05'],
@@ -513,6 +516,10 @@ describe('applySelectedSchedule', () => {
 
     await applySelectedSchedule(ctx);
 
+    expect(clearScheduleApplyHighlights).toHaveBeenCalledWith(1);
+    expect(
+      vi.mocked(clearScheduleApplyHighlights).mock.invocationCallOrder[0],
+    ).toBeLessThan(vi.mocked(navigateToProject).mock.invocationCallOrder[0]);
     expect(navigateToProject).toHaveBeenCalledTimes(1);
     expect(navigateToProject).toHaveBeenCalledWith(1, 8, 2026, 'C001');
     expect(autofillScheduleEntries).toHaveBeenCalledTimes(1);
@@ -535,6 +542,43 @@ describe('applySelectedSchedule', () => {
       ctx.dom,
       'b',
       expect.anything(),
+    );
+  });
+
+  it('surfaces page-highlighting errors without changing the apply summary', async () => {
+    const ctx = createContext();
+    const schedule = createSchedule('highlight-warning', 'C001');
+    ctx.state.renderedSchedules = [schedule];
+    ctx.state.selectedScheduleId = schedule.id;
+    vi.mocked(autofillScheduleEntries).mockResolvedValueOnce({
+      totalDaysCount: 1,
+      appliedDates: ['2026-08-03'],
+      failedDates: [],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+      highlightError: 'Timesheetveld niet gevonden.',
+    });
+
+    await applySelectedSchedule(ctx);
+
+    expect(buildApplyStatusMessage).toHaveBeenCalledWith(
+      schedule,
+      ['2026-08-03'],
+      [],
+      expect.any(Array),
+      true,
+      true,
+    );
+    expect(ctx.setStatus).toHaveBeenLastCalledWith(
+      [
+        { text: 'Toegepast' },
+        {
+          label: 'Markering op pagina:',
+          items: ['Timesheetveld niet gevonden.'],
+        },
+      ],
+      true,
+      'warning',
     );
   });
 

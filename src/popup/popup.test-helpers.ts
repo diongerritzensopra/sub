@@ -217,6 +217,26 @@ export function resetPopupTestEnvironment(): void {
       ];
     }
 
+    if (funcName === 'ui5MainWorldHighlightResults') {
+      const { appliedDates, failedDates } = (
+        'args' in injection ? injection.args?.[0] : undefined
+      ) as {
+        appliedDates: string[];
+        failedDates: string[];
+      };
+      return [
+        {
+          documentId: 'mock-id',
+          frameId: 0,
+          result: {
+            success: true,
+            highlightedDates: [...appliedDates, ...failedDates],
+            unmatchedDates: [],
+          },
+        },
+      ];
+    }
+
     return [
       {
         documentId: 'mock-id',
