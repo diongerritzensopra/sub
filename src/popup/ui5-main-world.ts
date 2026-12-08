@@ -492,14 +492,14 @@ export function ui5MainWorldHighlightResults(
       newStyleElement.id = styleElementId;
       newStyleElement.textContent = `
         input[${markerAttribute}="success"] {
-          outline: 2px solid #2e7d32 !important;
+          outline: 2px solid var(--sapSuccessColor) !important;
           outline-offset: 1px !important;
-          background-color: #e8f5e9 !important;
+          background-color: var(--sapSuccessBackground) !important;
         }
         input[${markerAttribute}="failure"] {
-          outline: 2px solid #c62828 !important;
+          outline: 2px solid var(--sapErrorColor) !important;
           outline-offset: 1px !important;
-          background-color: #ffebee !important;
+          background-color: var(--sapErrorBackground) !important;
         }
         [${containerAttribute}] {
           position: relative;
@@ -507,16 +507,19 @@ export function ui5MainWorldHighlightResults(
         [${markerElementAttribute}] {
           position: absolute;
           top: -0.5em;
-          inset-inline-end: 0.15em;
+          inset-inline-end: -0.5em;
           z-index: 1;
           padding: 0 0.2em;
           border-radius: 0.2em;
-          background: #fff;
           font: 700 0.75rem/1.2 sans-serif;
           pointer-events: none;
         }
-        [${markerElementAttribute}="success"] { color: #2e7d32; }
-        [${markerElementAttribute}="failure"] { color: #c62828; }
+        [${markerElementAttribute}="success"] {
+          color: var(--sapSuccessColor);
+        }
+        [${markerElementAttribute}="failure"] {
+          color: var(--sapErrorColor);
+        }
       `;
       styleTarget.append(newStyleElement);
     }

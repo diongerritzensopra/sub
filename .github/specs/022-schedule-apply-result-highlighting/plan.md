@@ -150,9 +150,10 @@ The popup summary and timesheet-page markings use the same date/status lists; ne
 
 #### Progress
 
-- [ ] Verify SAP theme variables against the live application.
-- [ ] Implement theme-aware rendering.
-- [ ] Add automated and live validation for both themes.
+- [x] Verify SAP theme variables against the live application: the user supplied `--sapSuccessColor`, `--sapSuccessBackground`, `--sapErrorColor`, and `--sapErrorBackground` and their computed values in both themes.
+- [x] Implement theme-aware rendering.
+- [x] Add automated coverage for theme-variable usage and existing marker behavior.
+- [x] Confirm with the user that highlights remain legible across both themes and theme switches, and that the background-free emoji placement works.
 
 #### Completion criteria
 

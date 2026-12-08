@@ -427,6 +427,40 @@ describe('ui5MainWorldHighlightResults', () => {
     ).toBe(false);
   });
 
+  it('uses SAP theme variables without adding marker backgrounds', () => {
+    installMayTimesheet();
+    appendTimesheetRow(4, 3);
+    appendTimesheetRow(5, 4);
+
+    ui5MainWorldHighlightResults({
+      appliedDates: ['2026-05-04'],
+      failedDates: ['2026-05-05'],
+    });
+
+    const stylesheet = document.getElementById(
+      'sub-schedule-apply-result-styles',
+    )?.textContent;
+    expect(stylesheet).toMatch(
+      /input\[data-sub-schedule-apply-result="success"\]\s*\{[^}]*outline:\s*2px solid var\(--sapSuccessColor\)[^}]*background-color:\s*var\(--sapSuccessBackground\)/,
+    );
+    expect(stylesheet).toMatch(
+      /input\[data-sub-schedule-apply-result="failure"\]\s*\{[^}]*outline:\s*2px solid var\(--sapErrorColor\)[^}]*background-color:\s*var\(--sapErrorBackground\)/,
+    );
+    expect(stylesheet).toMatch(
+      /\[data-sub-schedule-apply-result-marker="success"\]\s*\{[^}]*color:\s*var\(--sapSuccessColor\)/,
+    );
+    expect(stylesheet).toMatch(
+      /\[data-sub-schedule-apply-result-marker="failure"\]\s*\{[^}]*color:\s*var\(--sapErrorColor\)/,
+    );
+    expect(stylesheet).not.toMatch(
+      /\[data-sub-schedule-apply-result-marker(?:="(?:success|failure)")?\]\s*\{[^}]*\bbackground(?:-color)?\s*:/,
+    );
+    expect(stylesheet).toMatch(
+      /\[data-sub-schedule-apply-result-marker\]\s*\{[^}]*inset-inline-end:\s*-0\.5em/,
+    );
+    expect(stylesheet).not.toMatch(/#[\da-f]{3,8}\b/i);
+  });
+
   it('replaces its previous markers and leaves unmatched fields alone', () => {
     installMayTimesheet();
     const firstRow = appendTimesheetRow(4, 3);
