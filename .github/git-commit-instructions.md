@@ -20,6 +20,7 @@
 - Keep the subject short and imperative.
 - Write `Prompt summary:` in imperative form.
 - Write `Step executed:` in past tense.
+- Never refer to the act of committing in the commit message.
 - Use only simple quotes and avoid backticks in commit messages.
 
 ## Commit Command Usage
