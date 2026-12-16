@@ -189,7 +189,17 @@ export function resetPopupTestEnvironment(): void {
 
   mockChromeScriptingExecuteScript.mockImplementation(async (injection) => {
     const funcName = injection.func?.name;
-    if (funcName === 'ui5MainWorldAutofill') {
+    if (funcName === 'ui5MainWorldScheduleApplyLifecycle') {
+      return [
+        {
+          documentId: 'mock-id',
+          frameId: 0,
+          result: { success: true, token: 'test-token' },
+        },
+      ];
+    }
+
+    if (funcName === 'ui5MainWorldApplySchedule') {
       return [
         {
           documentId: 'mock-id',
@@ -200,6 +210,16 @@ export function resetPopupTestEnvironment(): void {
             submissionAttempted: true,
             submissionConfirmed: true,
           },
+        },
+      ];
+    }
+
+    if (funcName === 'ui5MainWorldRegisterAutofill') {
+      return [
+        {
+          documentId: 'mock-id',
+          frameId: 0,
+          result: true,
         },
       ];
     }
@@ -217,22 +237,12 @@ export function resetPopupTestEnvironment(): void {
       ];
     }
 
-    if (funcName === 'ui5MainWorldHighlightResults') {
-      const { appliedDates, failedDates } = (
-        'args' in injection ? injection.args?.[0] : undefined
-      ) as {
-        appliedDates: string[];
-        failedDates: string[];
-      };
+    if (funcName === 'ui5MainWorldRegisterHighlightRenderer') {
       return [
         {
           documentId: 'mock-id',
           frameId: 0,
-          result: {
-            success: true,
-            highlightedDates: [...appliedDates, ...failedDates],
-            unmatchedDates: [],
-          },
+          result: true,
         },
       ];
     }
@@ -246,9 +256,16 @@ export function resetPopupTestEnvironment(): void {
     ];
   });
 
-  mockChromeRuntimeSendMessage.mockResolvedValue({
-    success: true,
-    data: { busy: false },
+  mockChromeRuntimeSendMessage.mockImplementation(async (message) => {
+    if (message.type === 'APPLY_SCHEDULE') {
+      const { applyScheduleInPage } = await import('./schedule-apply');
+      const { tabId, schedule, month, year } = message.payload;
+      return {
+        success: true,
+        data: await applyScheduleInPage(tabId, schedule, month, year),
+      };
+    }
+    return { success: true, data: { busy: false } };
   });
 
   mockChromeStorageLocalGet.mockImplementation((keys, callback) => {

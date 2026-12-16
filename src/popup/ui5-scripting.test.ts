@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimesheetSnapshot } from '../shared/types';
 import {
-  autofillEntriesViaUi5,
-  highlightTimesheetResultsViaUi5,
+  applyScheduleInPageViaUi5,
+  manageHighlightLifecycleViaUi5,
   readTimesheetSnapshotViaUi5,
 } from './ui5-scripting';
 
@@ -18,71 +18,161 @@ beforeEach(() => {
   } as unknown as typeof chrome;
 });
 
-describe('autofillEntriesViaUi5', () => {
-  it('returns the injected autofill result when available', async () => {
-    mockExecuteScript.mockResolvedValueOnce([
-      {
-        documentId: 'doc',
-        frameId: 0,
-        result: {
-          appliedDates: ['2026-05-11'],
-          failedDates: ['2026-05-10'],
-          submissionAttempted: true,
-          submissionConfirmed: false,
+describe('manageHighlightLifecycleViaUi5', () => {
+  const expected = {
+    month: 5,
+    year: 2026,
+    targetType: 'project' as const,
+    targetCode: 'P1',
+  };
+
+  it('registers the token before installing callbacks and checks it afterward', async () => {
+    mockExecuteScript
+      .mockResolvedValueOnce([{ result: { success: true, token: 'token' } }])
+      .mockResolvedValueOnce([{ result: true }])
+      .mockResolvedValueOnce([{ result: true }])
+      .mockResolvedValueOnce([{ result: { success: true } }]);
+
+    await expect(
+      manageHighlightLifecycleViaUi5(99, { operation: 'begin', expected }),
+    ).resolves.toEqual({ success: true, token: 'token' });
+    expect(
+      mockExecuteScript.mock.calls.map(([call]) => call.func.name),
+    ).toEqual([
+      'ui5MainWorldScheduleApplyLifecycle',
+      'ui5MainWorldRegisterAutofill',
+      'ui5MainWorldRegisterHighlightRenderer',
+      'ui5MainWorldScheduleApplyLifecycle',
+    ]);
+    expect(mockExecuteScript.mock.calls[3][0].args).toEqual([
+      { operation: 'is-active', token: 'token' },
+    ]);
+    expect(mockExecuteScript.mock.calls[1][0]).toMatchObject({
+      target: { tabId: 99 },
+      world: 'MAIN',
+      args: [],
+    });
+    expect(mockExecuteScript.mock.calls[2][0]).toMatchObject({
+      target: { tabId: 99 },
+      world: 'MAIN',
+      args: [],
+    });
+  });
+
+  it('does not restart an apply invalidated while callbacks are being installed', async () => {
+    mockExecuteScript
+      .mockResolvedValueOnce([{ result: { success: true, token: 'token' } }])
+      .mockResolvedValueOnce([{ result: true }])
+      .mockResolvedValueOnce([{ result: true }])
+      .mockResolvedValueOnce([{ result: { success: true, stale: true } }]);
+
+    await expect(
+      manageHighlightLifecycleViaUi5(99, { operation: 'begin', expected }),
+    ).resolves.toEqual({ success: true, stale: true });
+  });
+
+  it.each([
+    ['autofill', [], 'SAP autofill kon niet worden voorbereid.'],
+    [
+      'renderer',
+      [{ result: true }],
+      'Markeringen konden niet worden voorbereid.',
+    ],
+  ])(
+    'cancels the token if %s registration returns no result',
+    async (_name, firstResults, error) => {
+      mockExecuteScript.mockResolvedValueOnce([
+        { result: { success: true, token: 'token' } },
+      ]);
+      if (firstResults.length > 0) {
+        mockExecuteScript.mockResolvedValueOnce(firstResults);
+      }
+      mockExecuteScript
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ result: { success: true } }]);
+
+      await expect(
+        manageHighlightLifecycleViaUi5(99, { operation: 'begin', expected }),
+      ).resolves.toEqual({ success: false, error });
+      expect(mockExecuteScript.mock.calls.at(-1)?.[0].args).toEqual([
+        { operation: 'cancel', token: 'token' },
+      ]);
+    },
+  );
+
+  it('cancels the token and reports a registration injection failure', async () => {
+    mockExecuteScript
+      .mockResolvedValueOnce([{ result: { success: true, token: 'token' } }])
+      .mockResolvedValueOnce([{ result: true }])
+      .mockRejectedValueOnce(new Error('Tab unavailable'))
+      .mockResolvedValueOnce([{ result: { success: true } }]);
+
+    await expect(
+      manageHighlightLifecycleViaUi5(99, { operation: 'begin', expected }),
+    ).resolves.toEqual({ success: false, error: 'Tab unavailable' });
+    expect(mockExecuteScript.mock.calls.at(-1)?.[0].args).toEqual([
+      { operation: 'cancel', token: 'token' },
+    ]);
+  });
+});
+
+describe('applyScheduleInPageViaUi5', () => {
+  const args = {
+    token: 'token',
+    destinationUrl: 'https://example.test/site#timesheet-my?/5/2026/project/P1',
+    entries: [
+      { date: '2026-05-10', hours: 0 },
+      { date: '2026-05-11', hours: 8 },
+    ],
+    scheduleContext: {
+      schedule: {
+        id: 's1',
+        label: 'Schema',
+        target: {
+          targetType: 'project' as const,
+          targetCode: 'P1',
+          targetLabel: 'P1',
+        },
+        hoursPerWeekday: {
+          monday: 8,
+          tuesday: 8,
+          wednesday: 8,
+          thursday: 8,
+          friday: 8,
+          saturday: 0,
+          sunday: 0,
         },
       },
-    ]);
+      month: 5,
+      year: 2026,
+    },
+  };
 
-    const result = await autofillEntriesViaUi5(99, [
-      { date: '2026-05-10', hours: 8 },
-      { date: '2026-05-11', hours: 8 },
-    ]);
-
-    expect(result).toEqual({
+  it('injects the guarded page apply and returns its result', async () => {
+    const outcome = {
       appliedDates: ['2026-05-11'],
       failedDates: ['2026-05-10'],
       submissionAttempted: true,
       submissionConfirmed: false,
-    });
+    };
+    mockExecuteScript.mockResolvedValueOnce([{ result: outcome }]);
+
+    await expect(applyScheduleInPageViaUi5(99, args)).resolves.toEqual(outcome);
+    expect(mockExecuteScript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: { tabId: 99 },
+        world: 'MAIN',
+        func: expect.objectContaining({ name: 'ui5MainWorldApplySchedule' }),
+        args: [args],
+      }),
+    );
   });
 
-  it('returns fallback autofill result with all entry dates when script result is missing', async () => {
+  it('throws when the injected page apply returns no result', async () => {
     mockExecuteScript.mockResolvedValueOnce([]);
-
-    const result = await autofillEntriesViaUi5(99, [
-      { date: '2026-05-10', hours: 8 },
-      { date: '2026-05-11', hours: 0 },
-    ]);
-
-    expect(result).toEqual({
-      appliedDates: [],
-      failedDates: ['2026-05-10', '2026-05-11'],
-      submissionAttempted: false,
-      submissionConfirmed: false,
-      error: 'UI5 autofill leverde geen resultaat op.',
-    });
-  });
-
-  it('returns updated dates reported by the injected autofill function', async () => {
-    mockExecuteScript.mockResolvedValueOnce([
-      {
-        documentId: 'doc',
-        frameId: 0,
-        result: {
-          appliedDates: ['2026-05-11'],
-          failedDates: ['2026-05-10'],
-          submissionAttempted: true,
-          submissionConfirmed: true,
-        },
-      },
-    ]);
-
-    const result = await autofillEntriesViaUi5(99, [
-      { date: '2026-05-10', hours: 8 },
-      { date: '2026-05-11', hours: 8 },
-    ]);
-
-    expect(result.appliedDates).toEqual(['2026-05-11']);
+    await expect(applyScheduleInPageViaUi5(99, args)).rejects.toThrow(
+      'SAP schema toepassen leverde geen resultaat op.',
+    );
   });
 });
 
@@ -141,72 +231,5 @@ describe('readTimesheetSnapshotViaUi5', () => {
     await expect(readTimesheetSnapshotViaUi5(99)).rejects.toThrow(
       'UI5 snapshot leverde geen resultaat op.',
     );
-  });
-});
-
-describe('highlightTimesheetResultsViaUi5', () => {
-  it('passes applied and failed dates to the MAIN-world highlighter', async () => {
-    mockExecuteScript.mockResolvedValueOnce([
-      {
-        documentId: 'doc',
-        frameId: 0,
-        result: {
-          success: true,
-          highlightedDates: ['2026-05-11', '2026-05-10'],
-          unmatchedDates: [],
-        },
-      },
-    ]);
-
-    const args = {
-      appliedDates: ['2026-05-11'],
-      failedDates: ['2026-05-10'],
-    };
-    const result = await highlightTimesheetResultsViaUi5(99, args);
-
-    expect(mockExecuteScript).toHaveBeenCalledWith(
-      expect.objectContaining({
-        target: { tabId: 99 },
-        world: 'MAIN',
-        args: [args],
-      }),
-    );
-    expect(result).toEqual({
-      success: true,
-      highlightedDates: ['2026-05-11', '2026-05-10'],
-      unmatchedDates: [],
-    });
-  });
-
-  it('reports all dates unmatched when the injected result is missing', async () => {
-    mockExecuteScript.mockResolvedValueOnce([]);
-
-    const result = await highlightTimesheetResultsViaUi5(99, {
-      appliedDates: ['2026-05-11'],
-      failedDates: ['2026-05-10', '2026-05-11'],
-    });
-
-    expect(result).toEqual({
-      success: false,
-      highlightedDates: [],
-      unmatchedDates: ['2026-05-11', '2026-05-10'],
-      error: 'UI5 markering leverde geen resultaat op.',
-    });
-  });
-
-  it('returns an explicit failure when script injection rejects', async () => {
-    mockExecuteScript.mockRejectedValueOnce(new Error('Tab unavailable'));
-
-    const result = await highlightTimesheetResultsViaUi5(99, {
-      appliedDates: ['2026-05-11'],
-      failedDates: ['2026-05-10'],
-    });
-
-    expect(result).toEqual({
-      success: false,
-      highlightedDates: [],
-      unmatchedDates: ['2026-05-11', '2026-05-10'],
-      error: 'Tab unavailable',
-    });
   });
 });

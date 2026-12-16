@@ -16,10 +16,10 @@ import { deleteSchedule, getSchedules, saveSchedule } from '../shared/storage';
 import { getSAPBusyStateForTab } from '../shared/busy-state';
 import {
   clearScheduleApplyHighlights,
-  autofillScheduleEntries,
   buildApplyStatusMessage,
-  navigateToProject,
+  getApplyStatusLevel,
 } from './schedule-apply';
+export { getApplyStatusLevel } from './schedule-apply';
 import type { PopupDomRefs } from './popup-dom';
 import type { PopupState } from './popup-model';
 import {
@@ -32,6 +32,7 @@ import {
   getValidCachedSnapshot,
   readTimesheetSnapshotViaUi5,
   setCachedTimesheetSnapshot,
+  applyScheduleViaBackground,
 } from './popup-gateway';
 import {
   clearScheduleApplyStates,
@@ -66,31 +67,6 @@ export type PopupActionsContext = {
   setTimesheetApplyAllowedState: (editable: boolean) => void;
   restoreCachedStatusMessage: () => Promise<boolean>;
 };
-
-/**
- * Determine the urgency of the apply-result summary: errors win over partial
- * results (failed days or missing/partial SAP confirmation).
- */
-export function getApplyStatusLevel(
-  scheduleErrorCount: number,
-  failedTargetCount: number,
-  submissionAttemptedCount: number,
-  submissionConfirmedCount: number,
-): StatusLevel {
-  if (scheduleErrorCount > 0) {
-    return 'error';
-  }
-
-  if (
-    failedTargetCount > 0 ||
-    submissionAttemptedCount === 0 ||
-    submissionConfirmedCount < submissionAttemptedCount
-  ) {
-    return 'warning';
-  }
-
-  return 'success';
-}
 
 function hasCurrentPeriod(state: PopupState): boolean {
   return (
@@ -327,19 +303,12 @@ export async function applySelectedSchedule(
     let highlightError: string | undefined;
 
     try {
-      highlightError = await clearScheduleApplyHighlights(activeTab.id);
-      await navigateToProject(
-        activeTab.id,
-        month,
-        year,
-        schedule.target.targetCode,
-      );
-      const summary = await autofillScheduleEntries(
-        activeTab.id,
+      const summary = await applyScheduleViaBackground({
+        tabId: activeTab.id,
         schedule,
         month,
         year,
-      );
+      });
 
       appliedDates = summary.appliedDates;
       failedDates = summary.failedDates;
@@ -438,8 +407,10 @@ export async function handleDeleteSchedule(
   }
 }
 
-async function runAnalyseActiveTab(ctx: PopupActionsContext): Promise<void> {
-  const activeTab = await getActiveTab();
+async function runAnalyseActiveTab(
+  ctx: PopupActionsContext,
+  activeTab: chrome.tabs.Tab | undefined,
+): Promise<void> {
   if (!activeTab?.id) {
     ctx.setStatus('Geen actief tabblad gevonden.', false, 'error');
     return;
@@ -528,15 +499,44 @@ export async function renderCachedSnapshotIfAvailable(
 
 export async function analyseActiveTab(
   ctx: PopupActionsContext,
+  explicitRefresh: boolean = false,
 ): Promise<void> {
   setScrapeButtonState(ctx.dom, true);
 
+  let highlightError: string | undefined;
   try {
-    await runAnalyseActiveTab(ctx);
+    const activeTab = await getActiveTab();
+    if (explicitRefresh && activeTab?.id && isTimesheetTab(activeTab)) {
+      try {
+        highlightError = await clearScheduleApplyHighlights(activeTab.id);
+      } catch (error) {
+        highlightError =
+          error instanceof Error
+            ? error.message
+            : 'Markeringen konden niet worden verwijderd.';
+      }
+    }
+    await runAnalyseActiveTab(ctx, activeTab);
   } catch (err) {
-    ctx.setStatus((err as Error).message, false, 'error');
+    const message = err instanceof Error ? err.message : String(err);
+    ctx.setStatus(
+      highlightError
+        ? `${message} Markeringen konden niet worden verwijderd: ${highlightError}`
+        : message,
+      false,
+      'error',
+    );
+    highlightError = undefined;
   } finally {
     setScrapeButtonState(ctx.dom, false);
+  }
+
+  if (highlightError) {
+    ctx.setStatus(
+      `Markeringen konden niet worden verwijderd: ${highlightError}`,
+      false,
+      'warning',
+    );
   }
 }
 

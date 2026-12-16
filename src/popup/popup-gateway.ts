@@ -6,6 +6,10 @@
 
 import type {
   CachedTimesheetSnapshot,
+  MessageRequest,
+  MessageResponse,
+  ScheduleApplyOutcome,
+  ScheduleApplyRequest,
   TimesheetSnapshot,
 } from '../shared/types';
 import {
@@ -20,6 +24,19 @@ import { readTimesheetSnapshotViaUi5 as readTimesheetSnapshotViaUi5FromScripting
 export async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
+}
+
+export async function applyScheduleViaBackground(
+  payload: ScheduleApplyRequest,
+): Promise<ScheduleApplyOutcome> {
+  const response = await chrome.runtime.sendMessage<
+    MessageRequest,
+    MessageResponse
+  >({ type: 'APPLY_SCHEDULE', payload });
+  if (!response?.success || !response.data) {
+    throw new Error(response?.error ?? 'Het schema kon niet worden toegepast.');
+  }
+  return response.data as ScheduleApplyOutcome;
 }
 
 export async function getValidCachedSnapshot(

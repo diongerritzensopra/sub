@@ -19,23 +19,26 @@ The popup is composed of modular, independently-testable layers:
 - `src/popup/popup-dom.ts`: DOM reference helpers; encapsulates selectors and provides typed element accessors for the popup controls.
 - `src/popup/popup-render.ts`: rendering functions for snapshot display, schedule lists, schedule forms, status messages, lock state, and button state management.
 - `src/popup/popup-actions.ts`: user action handlers (refresh, apply, schedule save/delete, status dismiss); orchestrates state mutations and re-renders.
-- `src/popup/popup-gateway.ts`: communication layer; handles tab/scripting queries, caching decisions, and delegation to storage and UI5 scripting functions.
-- `src/popup/schedule-apply.ts`: per-schedule apply orchestration; project navigation logic and apply status message composition.
+- `src/popup/popup-gateway.ts`: communication layer; handles tab queries, background apply requests, caching decisions, and delegation to storage and UI5 scripting functions.
+- `src/popup/schedule-apply.ts`: per-schedule apply orchestration, guarded page-side navigation, and apply status message composition.
 - `src/popup/schedule-target.ts`: schedule targeting helpers; normalizes schedule target metadata (project code, general-hours identifier, label).
-- `src/popup/ui5-main-world.ts`: self-contained SAP UI5 main-world functions for snapshot reading and timesheet autofill via the SAP `projectsmodel` and `postTimeSheet` API; serializable (runtime imports unavailable).
+- `src/popup/ui5-main-world.ts`: self-contained, serializable SAP UI5 functions for snapshot reading and registration of page-side autofill and highlighting (runtime imports unavailable).
+- `src/popup/ui5-schedule-apply-lifecycle.ts`: self-contained MAIN-world lifecycle tracking for apply tokens, timesheet navigation, iframe replacement, and highlight cleanup.
+- `src/popup/ui5-page-apply.ts`: self-contained MAIN-world apply coordinator; continues navigation, submission, and result relay after the popup closes.
 - `src/popup/ui5-scripting.ts`: `chrome.scripting.executeScript` wrappers that invoke `ui5-main-world` functions in the active SAP tab's MAIN world.
 - `src/popup/popup.html` and `src/popup/popup.css`: extension popup UI markup and styling.
 
 ### Content Script & Service Worker
 
-- `src/content/content-script.ts`: runs on SAP My Timesheet; monitors busy state via polling and sends `SAP_BUSY_STATE_CHANGED` messages so the service worker and popup can react to SAP readiness.
-- `src/background/service-worker.ts`: MV3 messaging hub; manages per-tab icon state (no-match / loading / ready) via `busyStateByTabId` map; handles `GET_SAP_BUSY_STATE` queries and routing for content-script messages.
+- `src/content/content-script.ts`: runs on SAP My Timesheet; monitors busy state and relays validated page-side apply results to the service worker.
+- `src/background/service-worker.ts`: MV3 messaging hub; manages per-tab icon state, answers busy-state queries, starts schedule applies, and persists apply summaries.
 
 ### Shared Utilities
 
 - `src/shared/types.ts`: shared message and domain types (`HoursEntry`, `TimesheetSnapshot`, `CachedTimesheetSnapshot`, `WeeklySchedule`, `SapTimesheetDayEntry`, `SapProjectsModelData`, `SapGeneralHours`, `MessageType`, `MessageRequest`, `MessageResponse`).
 - `src/shared/storage.ts`: typed helpers around `chrome.storage.local` for snapshot cache (`timesheetSnapshotCache`), schedules (`projectSchedules`), and status message persistence.
 - `src/shared/busy-state.ts`: shared busy-state helpers; content script sends state changes, service worker tracks them, popup queries current state via `getSAPBusyStateForTab()`.
+- `src/shared/apply-messages.ts`: validates schedule apply requests and page-result messages before they cross extension component boundaries.
 - `src/shared/schedule-expansion.ts`: pure function `expandWeeklyScheduleToMonthEntries(schedule, month, year)` that converts a `WeeklySchedule` into `HoursEntry[]` for a given month; handles explicit 0-hour days for reset behavior; fully unit-tested.
 
 ## Project Boundaries
@@ -70,8 +73,8 @@ The popup is composed of modular, independently-testable layers:
 
 - Add new message kinds to `MessageType` before using them in popup/content scripts.
 - Keep DOM selectors in `content-script.ts` SAP-specific and evidence-based; the current content script only inspects the timesheet iframe and busy indicator.
-- SAP UI renders inside an `<iframe>`; popup-driven snapshot reading and autofill run in the SAP page's `MAIN` world through `chrome.scripting.executeScript` wrappers.
-- Keep UI5 injected code in `src/popup/ui5-main-world.ts` self-contained: runtime imports are unavailable once the function is serialized into the SAP page context.
+- SAP UI renders inside an `<iframe>`; snapshot reading, guarded apply navigation, and autofill run in the SAP page's `MAIN` world through `chrome.scripting.executeScript` wrappers.
+- Keep injected UI5 functions self-contained: runtime imports are unavailable once a function is serialized into the SAP page context.
 - The popup apply flow uses SAP `projectsmodel` data and `postTimeSheet`; prefer extending that path over reintroducing message-based content-script autofill.
 - `SapTimesheetDayEntry.AvailabilityInHours` is in **minutes** despite its name (e.g., `480` = 8 hours).
 - User-facing error messages shown by popup/UI5 apply flows remain in Dutch.
