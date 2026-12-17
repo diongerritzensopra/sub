@@ -23,8 +23,8 @@ vi.mock('../shared/schedule-expansion', () => ({
   expandWeeklyScheduleToMonthEntries: mockExpandWeeklyScheduleToMonthEntries,
 }));
 
-vi.mock('./ui5-scripting', () => ({
-  manageHighlightLifecycleViaUi5: mockManageHighlightLifecycleViaUi5,
+vi.mock('./ui5/scripting-gateway', () => ({
+  manageScheduleApplyLifecycleViaUi5: mockManageHighlightLifecycleViaUi5,
   applyScheduleInPageViaUi5: mockApplyScheduleInPageViaUi5,
 }));
 

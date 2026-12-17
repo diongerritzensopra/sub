@@ -1,6 +1,6 @@
-import type { HighlightLifecycleState } from './ui5-schedule-apply-lifecycle';
-import type { Ui5AutofillArgs, Ui5AutofillResult } from './ui5-main-world';
-import type { WeeklySchedule } from '../shared/types';
+import type { HighlightLifecycleState } from './schedule-apply-lifecycle';
+import type { Ui5AutofillArgs, Ui5AutofillResult } from './register-autofill';
+import type { WeeklySchedule } from '../../../shared/types';
 
 export type Ui5PageApplyArgs = {
   token: string;

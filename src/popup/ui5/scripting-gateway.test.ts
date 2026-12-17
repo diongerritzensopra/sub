@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TimesheetSnapshot } from '../shared/types';
+import type { TimesheetSnapshot } from '../../shared/types';
 import {
   applyScheduleInPageViaUi5,
-  manageHighlightLifecycleViaUi5,
+  manageScheduleApplyLifecycleViaUi5,
   readTimesheetSnapshotViaUi5,
-} from './ui5-scripting';
+} from './scripting-gateway';
 
 const mockExecuteScript = vi.fn();
 
@@ -18,7 +18,7 @@ beforeEach(() => {
   } as unknown as typeof chrome;
 });
 
-describe('manageHighlightLifecycleViaUi5', () => {
+describe('manageScheduleApplyLifecycleViaUi5', () => {
   const expected = {
     month: 5,
     year: 2026,
@@ -34,7 +34,7 @@ describe('manageHighlightLifecycleViaUi5', () => {
       .mockResolvedValueOnce([{ result: { success: true } }]);
 
     await expect(
-      manageHighlightLifecycleViaUi5(99, { operation: 'begin', expected }),
+      manageScheduleApplyLifecycleViaUi5(99, { operation: 'begin', expected }),
     ).resolves.toEqual({ success: true, token: 'token' });
     expect(
       mockExecuteScript.mock.calls.map(([call]) => call.func.name),
@@ -67,7 +67,7 @@ describe('manageHighlightLifecycleViaUi5', () => {
       .mockResolvedValueOnce([{ result: { success: true, stale: true } }]);
 
     await expect(
-      manageHighlightLifecycleViaUi5(99, { operation: 'begin', expected }),
+      manageScheduleApplyLifecycleViaUi5(99, { operation: 'begin', expected }),
     ).resolves.toEqual({ success: true, stale: true });
   });
 
@@ -92,7 +92,10 @@ describe('manageHighlightLifecycleViaUi5', () => {
         .mockResolvedValueOnce([{ result: { success: true } }]);
 
       await expect(
-        manageHighlightLifecycleViaUi5(99, { operation: 'begin', expected }),
+        manageScheduleApplyLifecycleViaUi5(99, {
+          operation: 'begin',
+          expected,
+        }),
       ).resolves.toEqual({ success: false, error });
       expect(mockExecuteScript.mock.calls.at(-1)?.[0].args).toEqual([
         { operation: 'cancel', token: 'token' },
@@ -108,7 +111,7 @@ describe('manageHighlightLifecycleViaUi5', () => {
       .mockResolvedValueOnce([{ result: { success: true } }]);
 
     await expect(
-      manageHighlightLifecycleViaUi5(99, { operation: 'begin', expected }),
+      manageScheduleApplyLifecycleViaUi5(99, { operation: 'begin', expected }),
     ).resolves.toEqual({ success: false, error: 'Tab unavailable' });
     expect(mockExecuteScript.mock.calls.at(-1)?.[0].args).toEqual([
       { operation: 'cancel', token: 'token' },

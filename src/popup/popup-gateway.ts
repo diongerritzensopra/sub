@@ -19,7 +19,7 @@ import {
   setCachedTimesheetSnapshot as setCachedTimesheetSnapshotToStorage,
 } from '../shared/storage';
 import { resolveValidationPeriod } from './popup-model';
-import { readTimesheetSnapshotViaUi5 as readTimesheetSnapshotViaUi5FromScripting } from './ui5-scripting';
+import { readTimesheetSnapshotViaUi5 as readTimesheetSnapshotViaUi5FromScripting } from './ui5/scripting-gateway';
 
 export async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

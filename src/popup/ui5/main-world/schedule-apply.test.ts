@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WeeklySchedule } from '../shared/types';
-import type { Ui5AutofillArgs, Ui5AutofillResult } from './ui5-main-world';
-import type { HighlightLifecycleState } from './ui5-schedule-apply-lifecycle';
+import type { WeeklySchedule } from '../../../shared/types';
+import type { Ui5AutofillArgs, Ui5AutofillResult } from './register-autofill';
+import type { HighlightLifecycleState } from './schedule-apply-lifecycle';
 import {
   ui5MainWorldApplySchedule,
   type Ui5PageApplyArgs,
-} from './ui5-page-apply';
+} from './schedule-apply';
 
 type ApplyWindow = Window & {
   __subHighlightLifecycle__?: HighlightLifecycleState;

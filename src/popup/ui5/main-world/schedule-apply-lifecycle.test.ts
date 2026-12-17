@@ -3,17 +3,19 @@ import {
   ui5MainWorldScheduleApplyLifecycle,
   type HighlightContext,
   type HighlightLifecycleState,
-} from './ui5-schedule-apply-lifecycle';
+} from './schedule-apply-lifecycle';
 import {
   ui5MainWorldRegisterAutofill,
-  ui5MainWorldRegisterHighlightRenderer,
   type Ui5AutofillArgs,
   type Ui5AutofillResult,
+} from './register-autofill';
+import {
+  ui5MainWorldRegisterHighlightRenderer,
   type Ui5HighlightArgs,
   type Ui5HighlightResult,
-} from './ui5-main-world';
-import { ui5MainWorldApplySchedule } from './ui5-page-apply';
-import type { WeeklySchedule } from '../shared/types';
+} from './register-highlight-renderer';
+import { ui5MainWorldApplySchedule } from './schedule-apply';
+import type { WeeklySchedule } from '../../../shared/types';
 
 const expected: HighlightContext = {
   month: 5,

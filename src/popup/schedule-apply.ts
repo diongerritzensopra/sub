@@ -14,10 +14,10 @@ import type {
 } from '../shared/types';
 import { expandWeeklyScheduleToMonthEntries } from '../shared/schedule-expansion';
 import {
-  manageHighlightLifecycleViaUi5,
+  manageScheduleApplyLifecycleViaUi5,
   applyScheduleInPageViaUi5,
-} from './ui5-scripting';
-import type { HighlightContext } from './ui5-schedule-apply-lifecycle';
+} from './ui5/scripting-gateway';
+import type { HighlightContext } from './ui5/main-world/schedule-apply-lifecycle';
 import { getScheduleTargetDisplayName } from './schedule-target';
 
 const ROUTE_PROJECT_SEGMENT_PATTERN =
@@ -214,7 +214,7 @@ export function buildScheduleApplyStatus(
 export async function clearScheduleApplyHighlights(
   tabId: number,
 ): Promise<string | undefined> {
-  const result = await manageHighlightLifecycleViaUi5(tabId, {
+  const result = await manageScheduleApplyLifecycleViaUi5(tabId, {
     operation: 'clear',
   });
   return result.success
@@ -226,7 +226,7 @@ export async function beginScheduleApplyHighlights(
   tabId: number,
   expected: HighlightContext,
 ): Promise<{ token?: string; error?: string; stale?: boolean }> {
-  const result = await manageHighlightLifecycleViaUi5(tabId, {
+  const result = await manageScheduleApplyLifecycleViaUi5(tabId, {
     operation: 'begin',
     expected,
   });

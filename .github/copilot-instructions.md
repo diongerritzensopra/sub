@@ -22,10 +22,8 @@ The popup is composed of modular, independently-testable layers:
 - `src/popup/popup-gateway.ts`: communication layer; handles tab queries, background apply requests, caching decisions, and delegation to storage and UI5 scripting functions.
 - `src/popup/schedule-apply.ts`: per-schedule apply orchestration, guarded page-side navigation, and apply status message composition.
 - `src/popup/schedule-target.ts`: schedule targeting helpers; normalizes schedule target metadata (project code, general-hours identifier, label).
-- `src/popup/ui5-main-world.ts`: self-contained, serializable SAP UI5 functions for snapshot reading and registration of page-side autofill and highlighting (runtime imports unavailable).
-- `src/popup/ui5-schedule-apply-lifecycle.ts`: self-contained MAIN-world lifecycle tracking for apply tokens, timesheet navigation, iframe replacement, and highlight cleanup.
-- `src/popup/ui5-page-apply.ts`: self-contained MAIN-world apply coordinator; continues navigation, submission, and result relay after the popup closes.
-- `src/popup/ui5-scripting.ts`: `chrome.scripting.executeScript` wrappers that invoke `ui5-main-world` functions in the active SAP tab's MAIN world.
+- `src/popup/ui5/main-world/`: self-contained, serializable entry points for snapshot reading, registration of autofill and highlighting, apply lifecycle tracking, and page-side apply coordination.
+- `src/popup/ui5/scripting-gateway.ts`: extension-side `chrome.scripting.executeScript` wrappers that inject MAIN-world entry points and coordinate setup and results.
 - `src/popup/popup.html` and `src/popup/popup.css`: extension popup UI markup and styling.
 
 ### Content Script & Service Worker

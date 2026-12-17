@@ -15,7 +15,7 @@ import {
   setCachedTimesheetSnapshot as setCachedTimesheetSnapshotToStorage,
 } from '../shared/storage';
 import { resolveValidationPeriod } from './popup-model';
-import { readTimesheetSnapshotViaUi5 as readTimesheetSnapshotViaUi5FromScripting } from './ui5-scripting';
+import { readTimesheetSnapshotViaUi5 as readTimesheetSnapshotViaUi5FromScripting } from './ui5/scripting-gateway';
 
 vi.mock('../shared/storage', () => ({
   clearCachedTimesheetSnapshot: vi.fn(),
@@ -28,7 +28,7 @@ vi.mock('./popup-model', () => ({
   resolveValidationPeriod: vi.fn(),
 }));
 
-vi.mock('./ui5-scripting', () => ({
+vi.mock('./ui5/scripting-gateway', () => ({
   readTimesheetSnapshotViaUi5: vi.fn(),
 }));
 
@@ -116,7 +116,7 @@ describe('getValidCachedSnapshot', () => {
 });
 
 describe('readTimesheetSnapshotViaUi5', () => {
-  it('delegates to ui5-scripting module', async () => {
+  it('delegates to scripting gateway', async () => {
     const snapshot = createSnapshot();
     vi.mocked(readTimesheetSnapshotViaUi5FromScripting).mockResolvedValue(
       snapshot,

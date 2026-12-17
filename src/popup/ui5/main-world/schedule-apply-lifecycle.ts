@@ -1,4 +1,7 @@
-import type { SapProjectsModelData, TimesheetTarget } from '../shared/types';
+import type {
+  SapProjectsModelData,
+  TimesheetTarget,
+} from '../../../shared/types';
 
 export type HighlightContext = {
   month: number;

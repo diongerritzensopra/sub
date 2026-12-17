@@ -1,31 +1,26 @@
 /**
  * UI5 scripting bridges.
  *
- * Thin wrappers around chrome.scripting.executeScript that inject the ui5-main-world
- * functions into the SAP page's MAIN world and return their results.
+ * Injects MAIN-world functions into the SAP page and coordinates their results.
  */
 
-import type { TimesheetSnapshot } from '../shared/types';
-import type {
-  Ui5AutofillResult,
-  Ui5SnapshotReadResult,
-} from './ui5-main-world';
-import {
-  ui5MainWorldReadSnapshot,
-  ui5MainWorldRegisterAutofill,
-  ui5MainWorldRegisterHighlightRenderer,
-} from './ui5-main-world';
+import type { TimesheetSnapshot } from '../../shared/types';
+import type { Ui5AutofillResult } from './main-world/register-autofill';
+import type { Ui5SnapshotReadResult } from './main-world/read-snapshot';
+import { ui5MainWorldReadSnapshot } from './main-world/read-snapshot';
+import { ui5MainWorldRegisterAutofill } from './main-world/register-autofill';
+import { ui5MainWorldRegisterHighlightRenderer } from './main-world/register-highlight-renderer';
 import {
   type HighlightLifecycleArgs,
   type HighlightLifecycleResult,
   ui5MainWorldScheduleApplyLifecycle,
-} from './ui5-schedule-apply-lifecycle';
+} from './main-world/schedule-apply-lifecycle';
 import {
   ui5MainWorldApplySchedule,
   type Ui5PageApplyArgs,
-} from './ui5-page-apply';
+} from './main-world/schedule-apply';
 
-export async function manageHighlightLifecycleViaUi5(
+export async function manageScheduleApplyLifecycleViaUi5(
   tabId: number,
   args: HighlightLifecycleArgs,
 ): Promise<HighlightLifecycleResult> {
