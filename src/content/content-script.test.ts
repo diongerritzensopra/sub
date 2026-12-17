@@ -20,8 +20,68 @@ globalThis.chrome = {
 
 // Top-level import gives us a stable module reference for the unit tests below.
 // The bootstrap test re-imports via vi.resetModules() to test side-effect isolation.
-const { isTimesheetReady, startBusyStateMonitor } =
+const { isTimesheetReady, startBusyStateMonitor, startApplyResultRelay } =
   await import('./content-script');
+
+describe('startApplyResultRelay', () => {
+  it('forwards valid same-page completions and ignores unrelated messages', async () => {
+    mockSendMessage.mockReset().mockResolvedValue({ success: true });
+    const stop = startApplyResultRelay();
+    const payload = {
+      schedule: {
+        id: 's1',
+        label: 'Schema',
+        target: { targetType: 'project', targetCode: 'P1', targetLabel: 'P1' },
+        hoursPerWeekday: {
+          monday: 8,
+          tuesday: 8,
+          wednesday: 8,
+          thursday: 8,
+          friday: 8,
+          saturday: 0,
+          sunday: 0,
+        },
+      },
+      month: 5,
+      year: 2026,
+      outcome: {
+        totalDaysCount: 1,
+        appliedDates: ['2026-05-04'],
+        failedDates: [],
+        submissionAttempted: true,
+        submissionConfirmed: true,
+      },
+    };
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window,
+        origin: window.location.origin,
+        data: { type: 'SUB_SCHEDULE_APPLY_COMPLETED', payload },
+      }),
+    );
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window,
+        origin: 'https://other.example',
+        data: { type: 'SUB_SCHEDULE_APPLY_COMPLETED', payload },
+      }),
+    );
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window,
+        origin: window.location.origin,
+        data: { type: 'SUB_SCHEDULE_APPLY_COMPLETED', payload: {} },
+      }),
+    );
+    await Promise.resolve();
+    expect(mockSendMessage).toHaveBeenCalledOnce();
+    expect(mockSendMessage).toHaveBeenCalledWith({
+      type: 'SCHEDULE_APPLY_COMPLETED',
+      payload,
+    });
+    stop();
+  });
+});
 
 describe('isTimesheetReady', () => {
   afterEach(() => {

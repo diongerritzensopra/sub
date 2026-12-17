@@ -1,303 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-import type {
-  SapGeneralHours,
-  SapProject,
-  SapProjectsModelData,
-  SapTimesheetDayEntry,
-} from '../shared/types';
 import {
-  ui5MainWorldAutofill,
-  ui5MainWorldReadSnapshot,
-} from './ui5-main-world';
+  ui5MainWorldRegisterAutofill,
+  type Ui5AutofillArgs,
+  type Ui5AutofillResult,
+} from './register-autofill';
+import {
+  baseDay,
+  createGeneralHours,
+  createProject,
+  createProjectsModelData,
+  installAutofillContext,
+} from './main-world.test-helpers';
 
-function baseDay(
-  date: string,
-  overrides?: Partial<SapTimesheetDayEntry>,
-): SapTimesheetDayEntry {
-  return {
-    Date: new Date(date).getTime(),
-    ProjectCode: 'ZMOCK_001.1.1',
-    Comment: '',
-    FullTime: '00:00',
-    Others: '00:00',
-    IsWorkingDay: true,
-    IsOnLeave: false,
-    IsHoliday: false,
-    IsWeekEnd: false,
-    AvailabilityInHours: 480,
-    FullTime_Entries: [],
-    Others_Entries: [],
-    ...overrides,
+function ui5MainWorldAutofill(
+  args: Ui5AutofillArgs,
+): Promise<Ui5AutofillResult> {
+  ui5MainWorldRegisterAutofill();
+  const page = window as Window & {
+    __subScheduleAutofill__?: (
+      args: Ui5AutofillArgs,
+    ) => Promise<Ui5AutofillResult>;
   };
-}
-
-function createProject(
-  monthData: SapTimesheetDayEntry[] = [],
-  overrides: Partial<SapProject> = {},
-): SapProject {
-  return {
-    WorkPackage: 'ZMOCK_001.1.1',
-    WorkPackageName: 'Mockproject',
-    oTimeSheet: monthData,
-    EngagementProjectResource: 'T001',
-    CompanyCode: '1000',
-    EmploymentInternalID: '40001234',
-    BillingControlCategory: '',
-    PurchaseOrder: '',
-    PurchaseOrderItem: '00000',
-    PurchaseOrderCalculated: '',
-    PurchaseOrderItemCalculated: '00000',
-    ...overrides,
-  };
-}
-
-function createGeneralHours(
-  monthData: SapTimesheetDayEntry[] = [],
-  overrides: Partial<SapGeneralHours> = {},
-): SapGeneralHours {
-  return {
-    TimeSheetTaskType: 'MISC',
-    TimeSheetTaskTypeText: 'Commercial hours',
-    oTimeSheet: monthData,
-    ...overrides,
-  };
-}
-
-function createProjectsModelData(
-  overrides: Partial<SapProjectsModelData> = {},
-): SapProjectsModelData {
-  return {
-    oMonth: 6,
-    oYear: 2026,
-    UserDetail: {
-      PersonWorkAgreement: '40001234',
-      PersonWorkAgreementExternalID: '00045678',
-      CompanyCode: '1000',
-      ControllingArea: 'A000',
-      CostCenter: '90392131',
-    },
-    oCurrentProject: createProject(),
-    oProjects: [createProject()],
-    oGeneralHours: [createGeneralHours()],
-    oTotals: {
-      oStatus: 'U',
-      oTotals: {
-        totalActualWorkHours: '08:00',
-        hoursToBePerformed: '160:00',
-        leaveHours: null,
-      },
-    },
-    ...overrides,
-  };
-}
-
-function installReadSnapshotContext(
-  modelDataOrFactory: unknown | (() => unknown),
-): void {
-  (window as Window & { sap?: unknown }).sap = {
-    ui: {
-      getCore: () => ({
-        byId: (id: string) => {
-          if (id !== 'application-timesheet-my-component---idDetail') {
-            return null;
-          }
-
-          return {
-            getModel: (name?: string) => {
-              if (name !== 'projectsmodel') {
-                return undefined;
-              }
-
-              return {
-                getData: () =>
-                  typeof modelDataOrFactory === 'function'
-                    ? (modelDataOrFactory as () => unknown)()
-                    : modelDataOrFactory,
-              };
-            },
-          };
-        },
-      }),
-    },
-  };
-}
-
-function installAutofillContext(
-  modelData: SapProjectsModelData | null,
-  callFunctionSpy?: (path: string, params: any) => void,
-  refreshTotalsModelsSpy?: () => void,
-): void {
-  (window as Window & { sap?: unknown }).sap = {
-    ui: {
-      getCore: () => ({
-        byId: (id: string) => {
-          if (id === 'application-timesheet-my-component---idDetailTotals') {
-            return null;
-          }
-          if (id !== 'application-timesheet-my-component---idDetail') {
-            return null;
-          }
-
-          return {
-            getController: () => ({
-              _refreshTotalsModels: refreshTotalsModelsSpy,
-            }),
-            getModel: (name?: string) => {
-              if (name === 'projectsmodel') {
-                return { getData: () => modelData };
-              }
-
-              return callFunctionSpy ? { callFunction: callFunctionSpy } : {};
-            },
-          };
-        },
-      }),
-    },
-  };
+  return page.__subScheduleAutofill__!(args);
 }
 
 beforeEach(() => {
   delete (window as Window & { sap?: unknown }).sap;
   document.body.innerHTML = '';
   vi.restoreAllMocks();
-});
-
-describe('ui5MainWorldReadSnapshot', () => {
-  it('reads and normalizes projects and general-hours options', () => {
-    installReadSnapshotContext(
-      createProjectsModelData({
-        oProjects: [
-          createProject([], {
-            WorkPackage: ' zmock_001.1.1 ',
-            WorkPackageName: 'Mockproject',
-          }),
-          createProject([], {
-            WorkPackage: 'ZMOCK_001.1.1',
-            WorkPackageName: '',
-          }),
-          createProject([], {
-            WorkPackage: 'ZTEST_42',
-            WorkPackageName: 'Testproject 42',
-          }),
-        ],
-        oGeneralHours: [
-          createGeneralHours([], {
-            TimeSheetTaskType: ' misc ',
-            TimeSheetTaskTypeText: 'Commercial hours',
-          }),
-          createGeneralHours([], {
-            TimeSheetTaskType: 'MISC',
-            TimeSheetTaskTypeText: '',
-          }),
-          createGeneralHours([], {
-            TimeSheetTaskType: 'ADM',
-            TimeSheetTaskTypeText: 'Administration',
-          }),
-        ],
-        oCurrentProject: createProject([], {
-          WorkPackage: ' ztest_42 ',
-          WorkPackageName: 'Testproject 42',
-        }),
-      }),
-    );
-
-    const result = ui5MainWorldReadSnapshot();
-
-    expect(result).toEqual({
-      success: true,
-      snapshot: {
-        month: 7,
-        year: 2026,
-        targets: [
-          {
-            targetType: 'general-hours',
-            targetCode: 'ADM',
-            targetLabel: 'Administration',
-          },
-          {
-            targetType: 'general-hours',
-            targetCode: 'MISC',
-            targetLabel: 'Commercial hours',
-          },
-          {
-            targetType: 'project',
-            targetCode: 'ZMOCK_001.1.1',
-            targetLabel: 'Mockproject',
-          },
-          {
-            targetType: 'project',
-            targetCode: 'ZTEST_42',
-            targetLabel: 'Testproject 42',
-          },
-        ],
-        currentProjectCode: 'ZTEST_42',
-        sapStatus: 'editable',
-        totals: {
-          worked: 8,
-          toBePerformed: 160,
-        },
-      },
-    });
-  });
-
-  it('uses the current general-hours task type as currentProjectCode', () => {
-    installReadSnapshotContext(
-      createProjectsModelData({
-        oCurrentProject: createGeneralHours([], {
-          TimeSheetTaskType: ' adm ',
-          TimeSheetTaskTypeText: 'Administration',
-        }),
-      }),
-    );
-
-    const result = ui5MainWorldReadSnapshot();
-
-    expect(result.success).toBe(true);
-    expect(result.snapshot?.currentProjectCode).toBe('ADM');
-  });
-
-  it('returns a stable error when projectsmodel cannot be read', () => {
-    installReadSnapshotContext(() => {
-      throw new Error('boom');
-    });
-
-    expect(ui5MainWorldReadSnapshot()).toEqual({
-      success: false,
-      error:
-        'SAP projectsmodel kon niet worden gelezen via de UI5 pagina-context.',
-    });
-  });
-
-  it('returns an error when general-hours data is missing', () => {
-    installReadSnapshotContext({
-      ...createProjectsModelData(),
-      oGeneralHours: undefined,
-    } as unknown as SapProjectsModelData);
-
-    expect(ui5MainWorldReadSnapshot()).toEqual({
-      success: false,
-      error: 'SAP projectsmodel bevat geen geldige algemene uren.',
-    });
-  });
-
-  it('returns an error when general-hours data is empty after normalization', () => {
-    installReadSnapshotContext(
-      createProjectsModelData({
-        oGeneralHours: [
-          createGeneralHours([], {
-            TimeSheetTaskType: '   ',
-            TimeSheetTaskTypeText: 'Ignored',
-          }),
-        ],
-      }),
-    );
-
-    expect(ui5MainWorldReadSnapshot()).toEqual({
-      success: false,
-      error: 'SAP projectsmodel bevat geen geldige algemene uren.',
-    });
-  });
 });
 
 describe('ui5MainWorldAutofill', () => {
@@ -316,7 +46,9 @@ describe('ui5MainWorldAutofill', () => {
       error: 'sap.ui.getCore is niet beschikbaar in de pagina-context.',
     });
   });
+});
 
+describe('ui5MainWorldAutofill', () => {
   it('returns a clear error when month data is unavailable', async () => {
     installAutofillContext(
       createProjectsModelData({

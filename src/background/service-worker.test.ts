@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { applySchedule, saveStatus, buildStatus } = vi.hoisted(() => ({
+  applySchedule: vi.fn(),
+  saveStatus: vi.fn(),
+  buildStatus: vi.fn(),
+}));
+vi.mock('../popup/schedule-apply', () => ({
+  applyScheduleInPage: applySchedule,
+  buildScheduleApplyStatus: buildStatus,
+}));
+vi.mock('../shared/storage', () => ({ setCachedStatusMessage: saveStatus }));
+
 const onInstalled = { addListener: vi.fn() };
 const runtimeOnMessage = { addListener: vi.fn() };
 const onUpdated = { addListener: vi.fn() };
@@ -10,6 +21,7 @@ const getTab = vi.fn();
 
 globalThis.chrome = {
   runtime: {
+    id: 'test-extension',
     onInstalled,
     onMessage: runtimeOnMessage,
     lastError: undefined,
@@ -62,6 +74,11 @@ describe('service worker', () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    saveStatus.mockResolvedValue(undefined);
+    buildStatus.mockReturnValue({
+      message: [{ text: 'Schema toegepast' }],
+      level: 'success',
+    });
     (
       chrome.runtime as typeof chrome.runtime & { lastError?: unknown }
     ).lastError = undefined;
@@ -224,5 +241,151 @@ describe('service worker', () => {
     requestListener({ type: 'OTHER_MESSAGE' }, {}, sendResponse);
 
     expect(sendResponse).not.toHaveBeenCalled();
+  });
+
+  it('finishes and saves an apply after the initiating popup is gone', async () => {
+    const listener = runtimeOnMessage.addListener.mock.calls[2][0];
+    let finish!: (value: unknown) => void;
+    applySchedule.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const schedule = {
+      id: 'schedule',
+      label: 'Schema',
+      target: { targetType: 'project', targetCode: 'P1', targetLabel: 'P1' },
+      hoursPerWeekday: {
+        monday: 8,
+        tuesday: 8,
+        wednesday: 8,
+        thursday: 8,
+        friday: 8,
+        saturday: 0,
+        sunday: 0,
+      },
+    };
+    const sendResponse = vi.fn();
+    expect(
+      listener(
+        {
+          type: 'APPLY_SCHEDULE',
+          payload: { tabId: 1, schedule, month: 5, year: 2026 },
+        },
+        { id: 'test-extension' },
+        sendResponse,
+      ),
+    ).toBe(true);
+    const outcome = {
+      totalDaysCount: 1,
+      appliedDates: ['2026-05-04'],
+      failedDates: [],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+    };
+    finish(outcome);
+    await vi.waitFor(() =>
+      expect(saveStatus).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: [{ text: 'Schema toegepast' }],
+          level: 'success',
+        }),
+      ),
+    );
+    expect(sendResponse).toHaveBeenCalledWith({ success: true, data: outcome });
+  });
+
+  it.each([
+    [new Error('Tab unavailable'), 'Tab unavailable'],
+    ['failure', 'Het schema kon niet worden toegepast.'],
+  ])(
+    'reports all target dates when the page apply rejects',
+    async (rejection, error) => {
+      const listener = runtimeOnMessage.addListener.mock.calls[2][0];
+      const schedule = {
+        id: 'schedule',
+        label: 'Schema',
+        target: { targetType: 'project', targetCode: 'P1', targetLabel: 'P1' },
+        hoursPerWeekday: {
+          monday: 8,
+          tuesday: 8,
+          wednesday: 8,
+          thursday: 8,
+          friday: 8,
+          saturday: 0,
+          sunday: 0,
+        },
+      };
+      applySchedule.mockRejectedValueOnce(rejection);
+      const sendResponse = vi.fn();
+      listener(
+        {
+          type: 'APPLY_SCHEDULE',
+          payload: { tabId: 1, schedule, month: 5, year: 2026 },
+        },
+        { id: 'test-extension' },
+        sendResponse,
+      );
+      const outcome = {
+        totalDaysCount: 31,
+        appliedDates: [],
+        failedDates: Array.from(
+          { length: 31 },
+          (_, index) => `2026-05-${String(index + 1).padStart(2, '0')}`,
+        ),
+        submissionAttempted: false,
+        submissionConfirmed: false,
+        error,
+      };
+      await vi.waitFor(() =>
+        expect(sendResponse).toHaveBeenCalledWith({
+          success: true,
+          data: outcome,
+        }),
+      );
+      expect(buildStatus).toHaveBeenCalledWith(schedule, 5, 2026, outcome);
+      expect(saveStatus).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('persists a relayed page result after a worker restart', async () => {
+    const listener = runtimeOnMessage.addListener.mock.calls[2][0];
+    const schedule = {
+      id: 'schedule',
+      label: 'Schema',
+      target: { targetType: 'project', targetCode: 'P1', targetLabel: 'P1' },
+      hoursPerWeekday: {
+        monday: 8,
+        tuesday: 8,
+        wednesday: 8,
+        thursday: 8,
+        friday: 8,
+        saturday: 0,
+        sunday: 0,
+      },
+    };
+    const outcome = {
+      totalDaysCount: 1,
+      appliedDates: ['2026-05-04'],
+      failedDates: [],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+    };
+    const sendResponse = vi.fn();
+    expect(
+      listener(
+        {
+          type: 'SCHEDULE_APPLY_COMPLETED',
+          payload: { schedule, month: 5, year: 2026, outcome },
+        },
+        { id: 'test-extension', tab: { id: 1 } },
+        sendResponse,
+      ),
+    ).toBe(true);
+    await vi.waitFor(() =>
+      expect(sendResponse).toHaveBeenCalledWith({ success: true }),
+    );
+    expect(buildStatus).toHaveBeenCalledWith(schedule, 5, 2026, outcome);
+    expect(saveStatus).toHaveBeenCalledTimes(1);
   });
 });

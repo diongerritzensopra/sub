@@ -183,7 +183,35 @@ export interface CachedStatusMessage {
 }
 
 /** Union of all message types sent between extension components. */
-export type MessageType = 'SAP_BUSY_STATE_CHANGED' | 'GET_SAP_BUSY_STATE';
+export type MessageType =
+  | 'SAP_BUSY_STATE_CHANGED'
+  | 'GET_SAP_BUSY_STATE'
+  | 'APPLY_SCHEDULE'
+  | 'SCHEDULE_APPLY_COMPLETED';
+
+export interface ScheduleApplyRequest {
+  tabId: number;
+  schedule: WeeklySchedule;
+  month: number;
+  year: number;
+}
+
+export interface ScheduleApplyOutcome {
+  totalDaysCount: number;
+  appliedDates: string[];
+  failedDates: string[];
+  submissionAttempted: boolean;
+  submissionConfirmed: boolean;
+  error?: string;
+  highlightError?: string;
+}
+
+export interface ScheduleApplyCompletion {
+  schedule: WeeklySchedule;
+  month: number;
+  year: number;
+  outcome: ScheduleApplyOutcome;
+}
 
 export interface MessageRequest {
   type: MessageType;

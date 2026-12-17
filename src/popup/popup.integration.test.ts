@@ -35,6 +35,11 @@ describe('popup integration tests', () => {
         data: { busy: false },
       });
       mockChromeScriptingExecuteScript.mockImplementation(async (injection) => {
+        if (injection.func?.name === 'ui5MainWorldScheduleApplyLifecycle') {
+          return [
+            { documentId: 'mock-id', frameId: 0, result: { success: true } },
+          ];
+        }
         if (injection.func?.name === 'ui5MainWorldReadSnapshot') {
           return [
             {
@@ -204,10 +209,35 @@ describe('popup integration tests', () => {
       );
 
       let autofillCalls = 0;
+      let destinationUrl = '';
+      let rendererRegistrations = 0;
       mockChromeScriptingExecuteScript.mockImplementation(async (injection) => {
         const funcName = injection.func?.name;
-        if (funcName === 'ui5MainWorldAutofill') {
+        if (funcName === 'ui5MainWorldRegisterAutofill') {
+          return [
+            {
+              documentId: 'mock-id',
+              frameId: 0,
+              result: true,
+            },
+          ];
+        }
+
+        if (funcName === 'ui5MainWorldScheduleApplyLifecycle') {
+          return [
+            {
+              documentId: 'mock-id',
+              frameId: 0,
+              result: { success: true, token: 'test-token' },
+            },
+          ];
+        }
+
+        if (funcName === 'ui5MainWorldApplySchedule') {
           autofillCalls += 1;
+          destinationUrl = (
+            'args' in injection ? injection.args?.[0] : undefined
+          ).destinationUrl;
           return [
             {
               documentId: 'mock-id',
@@ -218,6 +248,17 @@ describe('popup integration tests', () => {
                 submissionAttempted: true,
                 submissionConfirmed: true,
               },
+            },
+          ];
+        }
+
+        if (funcName === 'ui5MainWorldRegisterHighlightRenderer') {
+          rendererRegistrations += 1;
+          return [
+            {
+              documentId: 'mock-id',
+              frameId: 0,
+              result: true,
             },
           ];
         }
@@ -237,6 +278,7 @@ describe('popup integration tests', () => {
       const statusMessage =
         document.getElementById('status-message')?.textContent ?? '';
       expect(autofillCalls).toBe(1);
+      expect(rendererRegistrations).toBe(1);
       const sections = document.querySelectorAll(
         '#status-message .status-message-section',
       );
@@ -258,13 +300,8 @@ describe('popup integration tests', () => {
           (item) => item.textContent,
         ),
       ).toEqual([formatStatusDate('2026-08-01')]);
-      expect(mockChromeTabsUpdate).toHaveBeenCalledTimes(1);
-      expect(mockChromeTabsUpdate).toHaveBeenCalledWith(
-        99,
-        expect.objectContaining({
-          url: expect.stringContaining('/project/MISC'),
-        }),
-      );
+      expect(mockChromeTabsUpdate).not.toHaveBeenCalled();
+      expect(destinationUrl).toContain('/project/MISC');
       expect(
         document
           .getElementById('status-box')
@@ -310,7 +347,7 @@ describe('popup integration tests', () => {
 
       expect(mockChromeTabsUpdate).not.toHaveBeenCalled();
       expect(mockChromeTabsGet).toHaveBeenCalledTimes(1);
-      expect(mockChromeScriptingExecuteScript).toHaveBeenCalledTimes(1);
+      expect(mockChromeScriptingExecuteScript).toHaveBeenCalledTimes(5);
       const sections = document.querySelectorAll(
         '#status-message .status-message-section',
       );

@@ -5,6 +5,48 @@
  * - Detect SAP busy state and notify the service worker
  */
 
+import { isScheduleApplyCompletion } from '../shared/apply-messages';
+import type { MessageRequest, MessageResponse } from '../shared/types';
+
+export function startApplyResultRelay(): () => void {
+  const onMessage = (event: MessageEvent<unknown>): void => {
+    if (
+      event.source !== window ||
+      event.origin !== window.location.origin ||
+      typeof event.data !== 'object' ||
+      event.data === null ||
+      !('type' in event.data) ||
+      event.data.type !== 'SUB_SCHEDULE_APPLY_COMPLETED' ||
+      !('payload' in event.data) ||
+      !isScheduleApplyCompletion(event.data.payload)
+    ) {
+      return;
+    }
+
+    void chrome.runtime
+      .sendMessage<MessageRequest, MessageResponse>({
+        type: 'SCHEDULE_APPLY_COMPLETED',
+        payload: event.data.payload,
+      })
+      .then((response) => {
+        if (!response?.success) {
+          console.error(
+            '[sub] Toepassingsresultaat kon niet worden opgeslagen.',
+            response?.error ?? 'Geen bevestiging van de service worker.',
+          );
+        }
+      })
+      .catch((error: unknown) =>
+        console.error(
+          '[sub] Toepassingsresultaat kon niet worden opgeslagen.',
+          error,
+        ),
+      );
+  };
+  window.addEventListener('message', onMessage);
+  return () => window.removeEventListener('message', onMessage);
+}
+
 function resolveTimesheetFrame(
   rootDocument: Document,
 ): HTMLIFrameElement | null {
@@ -169,6 +211,8 @@ export function startBusyStateMonitor(): () => void {
 if (!(
   typeof navigator !== 'undefined' && navigator.userAgent.includes('jsdom')
 )) {
+  const stopApplyResultRelay = startApplyResultRelay();
+  window.addEventListener('beforeunload', stopApplyResultRelay, { once: true });
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', startBusyStateMonitor);
   } else {

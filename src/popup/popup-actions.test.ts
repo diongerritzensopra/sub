@@ -31,11 +31,11 @@ import {
   getValidCachedSnapshot,
   readTimesheetSnapshotViaUi5,
   setCachedTimesheetSnapshot,
+  applyScheduleViaBackground,
 } from './popup-gateway';
 import {
-  autofillScheduleEntries,
+  clearScheduleApplyHighlights,
   buildApplyStatusMessage,
-  navigateToProject,
 } from './schedule-apply';
 import {
   findScheduleById,
@@ -72,12 +72,13 @@ vi.mock('./popup-gateway', () => ({
   getValidCachedSnapshot: vi.fn(),
   readTimesheetSnapshotViaUi5: vi.fn(),
   setCachedTimesheetSnapshot: vi.fn(),
+  applyScheduleViaBackground: vi.fn(),
 }));
 
-vi.mock('./schedule-apply', () => ({
-  autofillScheduleEntries: vi.fn(),
+vi.mock('./schedule-apply', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./schedule-apply')>()),
+  clearScheduleApplyHighlights: vi.fn(),
   buildApplyStatusMessage: vi.fn(),
-  navigateToProject: vi.fn(),
 }));
 
 vi.mock('./popup-model', () => ({
@@ -208,7 +209,8 @@ beforeEach(() => {
   vi.mocked(buildApplyStatusMessage).mockImplementation(() => [
     { text: 'Toegepast' },
   ]);
-  vi.mocked(autofillScheduleEntries).mockResolvedValue({
+  vi.mocked(clearScheduleApplyHighlights).mockResolvedValue(undefined);
+  vi.mocked(applyScheduleViaBackground).mockResolvedValue({
     totalDaysCount: 3,
     appliedDates: ['2026-08-03', '2026-08-04', '2026-08-05'],
     failedDates: [],
@@ -216,7 +218,6 @@ beforeEach(() => {
     submissionConfirmed: true,
     error: undefined,
   });
-  vi.mocked(navigateToProject).mockResolvedValue();
 });
 
 describe('getApplyStatusLevel', () => {
@@ -413,6 +414,75 @@ describe('renderCachedSnapshotIfAvailable', () => {
 });
 
 describe('analyseActiveTab', () => {
+  it('clears highlights before an explicit refresh, including when scraping fails', async () => {
+    const ctx = createContext();
+    vi.mocked(readTimesheetSnapshotViaUi5).mockRejectedValueOnce(
+      new Error('Analyse mislukt'),
+    );
+
+    await analyseActiveTab(ctx, true);
+
+    expect(clearScheduleApplyHighlights).toHaveBeenCalledWith(1);
+    expect(
+      vi.mocked(clearScheduleApplyHighlights).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(readTimesheetSnapshotViaUi5).mock.invocationCallOrder[0],
+    );
+    expect(ctx.setStatus).toHaveBeenCalledWith(
+      'Analyse mislukt',
+      false,
+      'error',
+    );
+  });
+
+  it('does not clear highlights during automatic analysis or on another site', async () => {
+    const ctx = createContext();
+
+    await analyseActiveTab(ctx);
+    vi.mocked(getActiveTab).mockResolvedValueOnce({
+      id: 2,
+      url: 'https://example.test/',
+      status: 'complete',
+    } as chrome.tabs.Tab);
+    await analyseActiveTab(ctx, true);
+
+    expect(clearScheduleApplyHighlights).not.toHaveBeenCalled();
+  });
+
+  it('reports a clearing failure without suppressing a scrape failure', async () => {
+    const ctx = createContext();
+    vi.mocked(clearScheduleApplyHighlights).mockResolvedValueOnce(
+      'Tab niet bereikbaar.',
+    );
+    vi.mocked(readTimesheetSnapshotViaUi5).mockRejectedValueOnce(
+      new Error('Analyse mislukt'),
+    );
+
+    await analyseActiveTab(ctx, true);
+
+    expect(ctx.setStatus).toHaveBeenCalledWith(
+      'Analyse mislukt Markeringen konden niet worden verwijderd: Tab niet bereikbaar.',
+      false,
+      'error',
+    );
+  });
+
+  it('reports a clearing failure after a successful scrape', async () => {
+    const ctx = createContext();
+    vi.mocked(clearScheduleApplyHighlights).mockRejectedValueOnce(
+      new Error('Tab niet bereikbaar.'),
+    );
+
+    await analyseActiveTab(ctx, true);
+
+    expect(readTimesheetSnapshotViaUi5).toHaveBeenCalledWith(1);
+    expect(ctx.setStatus).toHaveBeenLastCalledWith(
+      'Markeringen konden niet worden verwijderd: Tab niet bereikbaar.',
+      false,
+      'warning',
+    );
+  });
+
   it('always restores scrape button state even when analysis fails early', async () => {
     const ctx = createContext();
     vi.mocked(getActiveTab).mockResolvedValue(undefined);
@@ -502,7 +572,7 @@ describe('applySelectedSchedule', () => {
     const scheduleB = createSchedule('b', 'C001');
     ctx.state.renderedSchedules = [scheduleA, scheduleB];
     ctx.state.selectedScheduleId = 'a';
-    vi.mocked(autofillScheduleEntries).mockResolvedValueOnce({
+    vi.mocked(applyScheduleViaBackground).mockResolvedValueOnce({
       totalDaysCount: 31,
       appliedDates: [],
       failedDates: ['2026-08-01'],
@@ -513,10 +583,13 @@ describe('applySelectedSchedule', () => {
 
     await applySelectedSchedule(ctx);
 
-    expect(navigateToProject).toHaveBeenCalledTimes(1);
-    expect(navigateToProject).toHaveBeenCalledWith(1, 8, 2026, 'C001');
-    expect(autofillScheduleEntries).toHaveBeenCalledTimes(1);
-    expect(autofillScheduleEntries).toHaveBeenCalledWith(1, scheduleA, 8, 2026);
+    expect(applyScheduleViaBackground).toHaveBeenCalledTimes(1);
+    expect(applyScheduleViaBackground).toHaveBeenCalledWith({
+      tabId: 1,
+      schedule: scheduleA,
+      month: 8,
+      year: 2026,
+    });
     expect(buildApplyStatusMessage).toHaveBeenCalledWith(
       scheduleA,
       [],
@@ -538,20 +611,56 @@ describe('applySelectedSchedule', () => {
     );
   });
 
+  it('surfaces page-highlighting errors without changing the apply summary', async () => {
+    const ctx = createContext();
+    const schedule = createSchedule('highlight-warning', 'C001');
+    ctx.state.renderedSchedules = [schedule];
+    ctx.state.selectedScheduleId = schedule.id;
+    vi.mocked(applyScheduleViaBackground).mockResolvedValueOnce({
+      totalDaysCount: 1,
+      appliedDates: ['2026-08-03'],
+      failedDates: [],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+      highlightError: 'Timesheetveld niet gevonden.',
+    });
+
+    await applySelectedSchedule(ctx);
+
+    expect(buildApplyStatusMessage).toHaveBeenCalledWith(
+      schedule,
+      ['2026-08-03'],
+      [],
+      expect.any(Array),
+      true,
+      true,
+    );
+    expect(ctx.setStatus).toHaveBeenLastCalledWith(
+      [
+        { text: 'Toegepast' },
+        {
+          label: 'Markering op pagina:',
+          items: ['Timesheetveld niet gevonden.'],
+        },
+      ],
+      true,
+      'warning',
+    );
+  });
+
   it('does not continue to another schedule when navigation fails', async () => {
     const ctx = createContext();
     const scheduleA = createSchedule('a', 'C001');
     const scheduleB = createSchedule('b', 'C001');
     ctx.state.renderedSchedules = [scheduleA, scheduleB];
     ctx.state.selectedScheduleId = 'a';
-    vi.mocked(navigateToProject).mockRejectedValue(
+    vi.mocked(applyScheduleViaBackground).mockRejectedValue(
       new Error('Navigatie mislukt'),
     );
 
     await applySelectedSchedule(ctx);
 
-    expect(navigateToProject).toHaveBeenCalledTimes(1);
-    expect(autofillScheduleEntries).not.toHaveBeenCalled();
+    expect(applyScheduleViaBackground).toHaveBeenCalledTimes(1);
     expect(buildApplyStatusMessage).toHaveBeenCalledWith(
       scheduleA,
       [],
@@ -641,8 +750,7 @@ describe('applySelectedSchedule', () => {
       'error',
     );
     expect(getActiveTab).not.toHaveBeenCalled();
-    expect(navigateToProject).not.toHaveBeenCalled();
-    expect(autofillScheduleEntries).not.toHaveBeenCalled();
+    expect(applyScheduleViaBackground).not.toHaveBeenCalled();
   });
 
   it('applies schedules and persists status message on success', async () => {
@@ -657,9 +765,13 @@ describe('applySelectedSchedule', () => {
 
     await applySelectedSchedule(ctx);
 
-    expect(navigateToProject).toHaveBeenCalledWith(1, 8, 2026, 'C001');
-    expect(autofillScheduleEntries).toHaveBeenCalledWith(1, schedule, 8, 2026);
-    expect(autofillScheduleEntries).toHaveBeenCalledTimes(1);
+    expect(applyScheduleViaBackground).toHaveBeenCalledWith({
+      tabId: 1,
+      schedule,
+      month: 8,
+      year: 2026,
+    });
+    expect(applyScheduleViaBackground).toHaveBeenCalledTimes(1);
     expect(ctx.setStatus).toHaveBeenCalledWith(
       [{ text: 'Alles gelukt' }],
       true,
@@ -685,7 +797,7 @@ describe('applySelectedSchedule', () => {
     ctx.state.renderedSchedules = [scheduleA, scheduleB];
     ctx.state.selectedScheduleId = 'a';
 
-    vi.mocked(autofillScheduleEntries).mockResolvedValue({
+    vi.mocked(applyScheduleViaBackground).mockResolvedValue({
       totalDaysCount: 3,
       appliedDates: ['2026-08-03', '2026-08-04', '2026-08-05'],
       failedDates: [],
@@ -702,8 +814,7 @@ describe('applySelectedSchedule', () => {
       'warning',
       'Geen SAP bevestiging',
     );
-    expect(navigateToProject).toHaveBeenCalledTimes(1);
-    expect(autofillScheduleEntries).toHaveBeenCalledTimes(1);
+    expect(applyScheduleViaBackground).toHaveBeenCalledTimes(1);
     expect(setScheduleApplyState).not.toHaveBeenCalledWith(
       ctx.dom,
       'b',
@@ -762,8 +873,12 @@ describe('applySelectedSchedule', () => {
 
     await applySelectedSchedule(ctx);
 
-    expect(navigateToProject).toHaveBeenCalledWith(1, 8, 2026, 'MISC');
-    expect(autofillScheduleEntries).toHaveBeenCalledWith(1, schedule, 8, 2026);
+    expect(applyScheduleViaBackground).toHaveBeenCalledWith({
+      tabId: 1,
+      schedule,
+      month: 8,
+      year: 2026,
+    });
     expect(ctx.setStatus).toHaveBeenCalledWith(
       [{ text: 'Algemene uren toegepast' }],
       true,
@@ -780,7 +895,7 @@ describe('applySelectedSchedule', () => {
     vi.mocked(buildApplyStatusMessage).mockImplementation(() => [
       { text: 'Basisstatus' },
     ]);
-    vi.mocked(autofillScheduleEntries).mockResolvedValue({
+    vi.mocked(applyScheduleViaBackground).mockResolvedValue({
       totalDaysCount: 2,
       appliedDates: ['2026-08-02'],
       failedDates: ['2026-08-03'],

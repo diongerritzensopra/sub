@@ -1,49 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WeeklySchedule } from '../shared/types';
 import {
-  autofillScheduleEntries,
+  applyScheduleInPage,
   buildApplyStatusMessage,
+  buildScheduleApplyStatus,
+  clearScheduleApplyHighlights,
   formatStatusDate,
   buildTimesheetUrlForProject,
-  navigateToProject,
 } from './schedule-apply';
 
 const {
-  mockGetSAPBusyStateForTab,
   mockExpandWeeklyScheduleToMonthEntries,
-  mockAutofillEntriesViaUi5,
+  mockManageHighlightLifecycleViaUi5,
+  mockApplyScheduleInPageViaUi5,
 } = vi.hoisted(() => ({
-  mockGetSAPBusyStateForTab: vi.fn<(tabId: number) => Promise<boolean>>(),
   mockExpandWeeklyScheduleToMonthEntries: vi.fn(),
-  mockAutofillEntriesViaUi5:
-    vi.fn<
-      (
-        tabId: number,
-        entries: Array<{ date: string; hours: number }>,
-      ) => Promise<any>
-    >(),
-}));
-
-vi.mock('../shared/busy-state', () => ({
-  getSAPBusyStateForTab: mockGetSAPBusyStateForTab,
+  mockManageHighlightLifecycleViaUi5: vi.fn(),
+  mockApplyScheduleInPageViaUi5: vi.fn(),
 }));
 
 vi.mock('../shared/schedule-expansion', () => ({
   expandWeeklyScheduleToMonthEntries: mockExpandWeeklyScheduleToMonthEntries,
 }));
 
-vi.mock('./ui5-scripting', () => ({
-  autofillEntriesViaUi5: mockAutofillEntriesViaUi5,
+vi.mock('./ui5/scripting-gateway', () => ({
+  manageScheduleApplyLifecycleViaUi5: mockManageHighlightLifecycleViaUi5,
+  applyScheduleInPageViaUi5: mockApplyScheduleInPageViaUi5,
 }));
 
 const mockChromeTabsGet = vi.fn<(tabId: number) => Promise<chrome.tabs.Tab>>();
-const mockChromeTabsUpdate =
-  vi.fn<
-    (
-      tabId: number,
-      updateProperties: chrome.tabs.UpdateProperties,
-    ) => Promise<chrome.tabs.Tab>
-  >();
 
 const BASE_URL =
   'https://p10mq7ma.launchpad.cfapps.eu10.hana.ondemand.com/site#timesheet-my?sap-ui-app-id-hint=saas_approuter_mytimesheet';
@@ -74,7 +59,6 @@ beforeEach(() => {
   globalThis.chrome = {
     tabs: {
       get: mockChromeTabsGet,
-      update: mockChromeTabsUpdate,
     },
   } as unknown as typeof chrome;
 
@@ -83,12 +67,7 @@ beforeEach(() => {
     status: 'complete',
     url: BASE_URL,
   } as chrome.tabs.Tab);
-  mockChromeTabsUpdate.mockResolvedValue({
-    id: 99,
-    status: 'complete',
-    url: BASE_URL,
-  } as chrome.tabs.Tab);
-  mockGetSAPBusyStateForTab.mockResolvedValue(false);
+  mockManageHighlightLifecycleViaUi5.mockResolvedValue({ success: true });
 });
 
 describe('buildTimesheetUrlForProject', () => {
@@ -279,106 +258,182 @@ describe('buildApplyStatusMessage', () => {
   });
 });
 
-describe('navigateToProject', () => {
-  it('throws when current tab has no URL', async () => {
-    mockChromeTabsGet.mockResolvedValueOnce({
-      id: 99,
-      status: 'complete',
-    } as chrome.tabs.Tab);
+describe('clearScheduleApplyHighlights', () => {
+  it('invalidates and clears prior marks and returns failures', async () => {
+    mockManageHighlightLifecycleViaUi5.mockResolvedValue({
+      success: false,
+      error: 'Markering niet beschikbaar',
+    });
 
-    await expect(
-      navigateToProject(99, 5, 2026, 'ZMOCK_001.1.1'),
-    ).rejects.toThrow('Kan niet navigeren zonder huidige tab-URL.');
-    expect(mockChromeTabsUpdate).not.toHaveBeenCalled();
-  });
-
-  it('skips navigation when target URL equals current URL', async () => {
-    const sameUrl = `${BASE_URL}&/5/2026/project/ZMOCK_001.1.1`;
-    mockChromeTabsGet.mockResolvedValueOnce({
-      id: 99,
-      status: 'complete',
-      url: sameUrl,
-    } as chrome.tabs.Tab);
-
-    await navigateToProject(99, 5, 2026, 'ZMOCK_001.1.1');
-
-    expect(mockChromeTabsUpdate).not.toHaveBeenCalled();
-  });
-
-  it('updates tab URL and waits until tab is complete and not busy', async () => {
-    vi.useFakeTimers();
-
-    mockChromeTabsGet
-      .mockResolvedValueOnce({
-        id: 99,
-        status: 'complete',
-        url: BASE_URL,
-      } as chrome.tabs.Tab) // pre-check
-      .mockResolvedValueOnce({
-        id: 99,
-        status: 'loading',
-        url: BASE_URL,
-      } as chrome.tabs.Tab) // check 1
-      .mockResolvedValueOnce({
-        id: 99,
-        status: 'complete',
-        url: BASE_URL,
-      } as chrome.tabs.Tab) // check 2
-      .mockResolvedValueOnce({
-        id: 99,
-        status: 'complete',
-        url: BASE_URL,
-      } as chrome.tabs.Tab); // check 3
-    mockGetSAPBusyStateForTab
-      .mockResolvedValueOnce(true) // check 1
-      .mockResolvedValueOnce(true) // check 2
-      .mockResolvedValueOnce(false); // check 3
-
-    const navigation = navigateToProject(99, 5, 2026, 'ZMOCK_001.1.1');
-    await vi.advanceTimersByTimeAsync(450);
-    await navigation;
-
-    expect(mockChromeTabsUpdate).toHaveBeenCalledWith(
-      99,
-      expect.objectContaining({
-        url: expect.stringContaining('&/5/2026/project/ZMOCK_001.1.1'),
-      }),
+    await expect(clearScheduleApplyHighlights(99)).resolves.toBe(
+      'Markering niet beschikbaar',
     );
-    expect(mockGetSAPBusyStateForTab).toHaveBeenCalledTimes(3);
-  });
-
-  it('times out when SAP stays busy too long', async () => {
-    vi.useFakeTimers();
-    const nowValues = [0, 0, 10_001];
-    const nowSpy = vi
-      .spyOn(Date, 'now')
-      .mockImplementation(() => nowValues.shift() ?? 10_001);
-
-    mockChromeTabsGet.mockResolvedValue({
-      id: 99,
-      status: 'complete',
-      url: BASE_URL,
-    } as chrome.tabs.Tab);
-    mockGetSAPBusyStateForTab.mockResolvedValue(true);
-
-    const navigation = navigateToProject(99, 5, 2026, 'ZMOCK_001.1.1');
-    const rejection = expect(navigation).rejects.toThrow(
-      'Navigatie naar projectpagina duurde te lang.',
-    );
-    await vi.advanceTimersByTimeAsync(250);
-
-    await rejection;
-    nowSpy.mockRestore();
+    expect(mockManageHighlightLifecycleViaUi5).toHaveBeenCalledWith(99, {
+      operation: 'clear',
+    });
   });
 });
 
-describe('autofillScheduleEntries', () => {
-  it('returns explanatory error when expanded period has no days', async () => {
+describe('applyScheduleInPage', () => {
+  it('rejects a tab without a URL before starting lifecycle tracking', async () => {
     mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([]);
+    mockChromeTabsGet.mockResolvedValueOnce({ id: 99 } as chrome.tabs.Tab);
 
-    const result = await autofillScheduleEntries(99, BASE_SCHEDULE, 5, 2026);
+    await expect(
+      applyScheduleInPage(99, BASE_SCHEDULE, 5, 2026),
+    ).rejects.toThrow('Kan niet navigeren zonder huidige tab-URL.');
+    expect(mockManageHighlightLifecycleViaUi5).not.toHaveBeenCalled();
+    expect(mockApplyScheduleInPageViaUi5).not.toHaveBeenCalled();
+  });
 
-    expect(result).toEqual({
+  it('starts a guarded page apply for the selected target', async () => {
+    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([
+      { date: '2026-05-01', hours: 8 },
+    ]);
+    mockManageHighlightLifecycleViaUi5.mockResolvedValue({
+      success: true,
+      token: 'token',
+    });
+    mockApplyScheduleInPageViaUi5.mockResolvedValue({
+      appliedDates: ['2026-05-01'],
+      failedDates: [],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+    });
+
+    const result = await applyScheduleInPage(99, BASE_SCHEDULE, 5, 2026);
+    expect(mockManageHighlightLifecycleViaUi5).toHaveBeenCalledWith(99, {
+      operation: 'begin',
+      expected: {
+        month: 5,
+        year: 2026,
+        targetType: 'project',
+        targetCode: 'ZMOCK_001.1.1',
+      },
+    });
+    expect(mockApplyScheduleInPageViaUi5).toHaveBeenCalledWith(99, {
+      token: 'token',
+      destinationUrl: expect.stringContaining('/5/2026/project/ZMOCK_001.1.1'),
+      entries: [{ date: '2026-05-01', hours: 8 }],
+      scheduleContext: { schedule: BASE_SCHEDULE, month: 5, year: 2026 },
+    });
+    expect(result.appliedDates).toEqual(['2026-05-01']);
+    expect(result.submissionConfirmed).toBe(true);
+  });
+
+  it('does not navigate or submit if refresh invalidated setup', async () => {
+    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([
+      { date: '2026-05-01', hours: 8 },
+    ]);
+    mockManageHighlightLifecycleViaUi5.mockResolvedValue({
+      success: true,
+      stale: true,
+    });
+
+    const result = await applyScheduleInPage(99, BASE_SCHEDULE, 5, 2026);
+    expect(result.submissionAttempted).toBe(false);
+    expect(result.highlightError).toBeUndefined();
+    expect(mockApplyScheduleInPageViaUi5).not.toHaveBeenCalled();
+  });
+
+  it('does not submit without lifecycle tracking', async () => {
+    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([
+      { date: '2026-05-01', hours: 8 },
+    ]);
+    mockManageHighlightLifecycleViaUi5.mockResolvedValue({
+      success: false,
+      error: 'Levenscyclus niet beschikbaar.',
+    });
+
+    const result = await applyScheduleInPage(99, BASE_SCHEDULE, 5, 2026);
+    expect(result).toMatchObject({
+      submissionAttempted: false,
+      error: 'Het schema kon niet veilig worden toegepast.',
+      highlightError: 'Levenscyclus niet beschikbaar.',
+    });
+    expect(mockApplyScheduleInPageViaUi5).not.toHaveBeenCalled();
+  });
+
+  it('preserves partial results and reports highlighting errors separately', async () => {
+    const entries = [
+      { date: '2026-05-01', hours: 8 },
+      { date: '2026-05-02', hours: 0 },
+    ];
+    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue(entries);
+    mockManageHighlightLifecycleViaUi5.mockResolvedValue({
+      success: true,
+      token: 'token',
+    });
+    mockApplyScheduleInPageViaUi5.mockResolvedValue({
+      appliedDates: ['2026-05-01'],
+      failedDates: ['2026-05-02'],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+      highlightError: 'Timesheetveld niet gevonden.',
+    });
+
+    await expect(
+      applyScheduleInPage(99, BASE_SCHEDULE, 5, 2026),
+    ).resolves.toEqual({
+      totalDaysCount: 2,
+      appliedDates: ['2026-05-01'],
+      failedDates: ['2026-05-02'],
+      submissionAttempted: true,
+      submissionConfirmed: true,
+      error: undefined,
+      highlightError: 'Timesheetveld niet gevonden.',
+    });
+    expect(mockApplyScheduleInPageViaUi5).toHaveBeenCalledWith(
+      99,
+      expect.objectContaining({ entries }),
+    );
+  });
+
+  it('normalizes an apply error to failure for every target date', async () => {
+    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([
+      { date: '2026-05-01', hours: 8 },
+      { date: '2026-05-02', hours: 0 },
+    ]);
+    mockManageHighlightLifecycleViaUi5.mockResolvedValue({
+      success: true,
+      token: 'token',
+    });
+    mockApplyScheduleInPageViaUi5.mockResolvedValue({
+      appliedDates: ['2026-05-01'],
+      failedDates: [],
+      submissionAttempted: true,
+      submissionConfirmed: false,
+      error: 'submit failed',
+    });
+
+    await expect(
+      applyScheduleInPage(99, BASE_SCHEDULE, 5, 2026),
+    ).resolves.toEqual({
+      totalDaysCount: 2,
+      appliedDates: [],
+      failedDates: ['2026-05-01', '2026-05-02'],
+      submissionAttempted: true,
+      submissionConfirmed: false,
+      error: 'submit failed',
+    });
+  });
+
+  it('reports an empty period after the guarded page apply', async () => {
+    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([]);
+    mockManageHighlightLifecycleViaUi5.mockResolvedValue({
+      success: true,
+      token: 'token',
+    });
+    mockApplyScheduleInPageViaUi5.mockResolvedValue({
+      appliedDates: [],
+      failedDates: [],
+      submissionAttempted: false,
+      submissionConfirmed: false,
+    });
+
+    await expect(
+      applyScheduleInPage(99, BASE_SCHEDULE, 5, 2026),
+    ).resolves.toEqual({
       totalDaysCount: 0,
       appliedDates: [],
       failedDates: [],
@@ -387,105 +442,28 @@ describe('autofillScheduleEntries', () => {
       error:
         'Geen toepasbare dagen gevonden voor schema Kantooruren in periode 5/2026.',
     });
-    expect(mockAutofillEntriesViaUi5).not.toHaveBeenCalled();
-  });
-
-  it('returns failed entries when UI5 autofill returns an error', async () => {
-    const entries = [
-      { date: '2026-05-01', hours: 8 },
-      { date: '2026-05-02', hours: 0 },
-    ];
-    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue(entries);
-    mockAutofillEntriesViaUi5.mockResolvedValue({
-      appliedDates: [],
-      failedDates: [],
-      submissionAttempted: false,
-      submissionConfirmed: false,
-      error: 'autofill failed',
-    });
-
-    const result = await autofillScheduleEntries(99, BASE_SCHEDULE, 5, 2026);
-
-    expect(result).toEqual({
-      totalDaysCount: 2,
-      appliedDates: [],
-      failedDates: ['2026-05-01', '2026-05-02'],
-      submissionAttempted: false,
-      submissionConfirmed: false,
-      error: 'autofill failed',
-    });
-  });
-
-  it('uses autofill error result as-is when provided', async () => {
-    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([
-      { date: '2026-05-01', hours: 8 },
-    ]);
-    mockAutofillEntriesViaUi5.mockResolvedValue({
-      appliedDates: [],
-      failedDates: ['2026-05-01'],
-      submissionAttempted: false,
-      submissionConfirmed: false,
-      error: 'Geen maandgegevens beschikbaar voor autofill in SAP.',
-    });
-
-    const result = await autofillScheduleEntries(99, BASE_SCHEDULE, 5, 2026);
-
-    expect(result.error).toBe(
-      'Geen maandgegevens beschikbaar voor autofill in SAP.',
+    expect(mockApplyScheduleInPageViaUi5).toHaveBeenCalledWith(
+      99,
+      expect.objectContaining({ token: 'token', entries: [] }),
     );
   });
 
-  it('maps successful UI5 autofill result into summary', async () => {
-    const entries = [
-      { date: '2026-05-01', hours: 8 },
-      { date: '2026-05-02', hours: 0 },
-    ];
-    mockExpandWeeklyScheduleToMonthEntries.mockReturnValue(entries);
-    mockAutofillEntriesViaUi5.mockResolvedValue({
-      appliedDates: ['2026-05-01'],
-      failedDates: ['2026-05-02'],
-      submissionAttempted: true,
-      submissionConfirmed: true,
-    });
-
-    const result = await autofillScheduleEntries(99, BASE_SCHEDULE, 5, 2026);
-
-    expect(mockAutofillEntriesViaUi5).toHaveBeenCalledWith(99, [
-      { date: '2026-05-01', hours: 8 },
-      { date: '2026-05-02', hours: 0 },
-    ]);
-    expect(result).toEqual({
-      totalDaysCount: 2,
-      appliedDates: ['2026-05-01'],
-      failedDates: ['2026-05-02'],
-      submissionAttempted: true,
-      submissionConfirmed: true,
-      error: undefined,
-    });
-  });
-
-  it('converts UI5 autofill error into full failure for the period', async () => {
+  it('builds the same persisted status with a separate highlighting warning', () => {
     mockExpandWeeklyScheduleToMonthEntries.mockReturnValue([
       { date: '2026-05-01', hours: 8 },
-      { date: '2026-05-02', hours: 0 },
     ]);
-    mockAutofillEntriesViaUi5.mockResolvedValue({
-      appliedDates: ['2026-05-01', '2026-05-02'],
+    const status = buildScheduleApplyStatus(BASE_SCHEDULE, 5, 2026, {
+      totalDaysCount: 1,
+      appliedDates: ['2026-05-01'],
       failedDates: [],
       submissionAttempted: true,
-      submissionConfirmed: false,
-      error: 'submit failed',
+      submissionConfirmed: true,
+      highlightError: 'Markering mislukt',
     });
-
-    const result = await autofillScheduleEntries(99, BASE_SCHEDULE, 5, 2026);
-
-    expect(result).toEqual({
-      totalDaysCount: 2,
-      appliedDates: [],
-      failedDates: ['2026-05-01', '2026-05-02'],
-      submissionAttempted: true,
-      submissionConfirmed: false,
-      error: 'submit failed',
+    expect(status.level).toBe('warning');
+    expect(status.message).toContainEqual({
+      label: 'Markering op pagina:',
+      items: ['Markering mislukt'],
     });
   });
 });

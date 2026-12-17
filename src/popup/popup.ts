@@ -57,7 +57,7 @@ function createActionsContext(): PopupActionsContext {
 
 // Event listeners
 dom.btnScrape.addEventListener('click', () => {
-  void analyseActiveTab(createActionsContext());
+  void analyseActiveTab(createActionsContext(), true);
 });
 
 dom.statusDismissButton.addEventListener('click', () => {
